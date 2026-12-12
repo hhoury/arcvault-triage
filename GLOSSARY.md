@@ -51,7 +51,7 @@ A **Request**'s problem or ask, restated in one sentence.
 The part of ArcVault a **Request** concerns, such as login, the dashboard, or invoicing.
 
 **Identifier**:
-A reference quoted in a **Request** that lets a team find what it concerns: an account, an invoice, or an error code.
+A reference quoted in a **Request** that lets a team find what it concerns: an account, an invoice, an error code, or another reference ID.
 
 **Vote**:
 One independent classification of a **Request**. It names a **Category**, or abstains as **Unclear**.
@@ -104,7 +104,7 @@ _Avoid_: review queue, manual triage queue
 One condition that triggers **Escalation**: low **Confidence**, the **Incident/Outage** **Category**, an outage phrase in the text, a large **Disputed Amount**, a suspected security incident, or a processing failure.
 
 **Disputed Amount**:
-The money a **Customer** says they were wrongly charged: the charged amount minus the agreed amount, or the charged amount itself when it is the only figure given.
+The money a **Customer** says they were wrongly charged: the charged amount minus the agreed amount, or the charged amount itself when it is the only figure given. A charge at or below the agreed amount disputes nothing. Amounts are compared at face value, whatever the currency.
 _Avoid_: billing error amount, invoice amount
 
 **Summary**:

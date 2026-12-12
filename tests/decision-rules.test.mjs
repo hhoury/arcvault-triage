@@ -1,6 +1,6 @@
-// Unit tests of the decision rules: the pure functions in the workflow's "Decide Route" Code node,
-// and the policy in its "Config" node. Both load from the committed workflow export, the single
-// source of truth, so these tests make no model calls and need no running n8n.
+// Unit tests of the decision rules: the pure functions in the workflow's "Decide Route" and "Finish Triage
+// Record" Code nodes, and the policy in its "Config" node. All load from the committed workflow export, the
+// single source of truth, so these tests make no model calls and need no running n8n.
 //
 // Usage: node --test tests/decision-rules.test.mjs
 
@@ -24,7 +24,12 @@ function loadRegion(nodeName, regionName, bindings) {
 }
 
 const { CONFIG } = loadRegion('Config', 'Config', ['CONFIG']);
-const { tallyVotes, decideRouting } = loadRegion('Decide Route', 'Decision rules', ['tallyVotes', 'decideRouting']);
+const { tallyVotes, decideRouting, buildEnrichment } = loadRegion('Decide Route', 'Decision rules', [
+  'tallyVotes',
+  'decideRouting',
+  'buildEnrichment',
+]);
+const { finishRecord } = loadRegion('Finish Triage Record', 'Summary rules', ['finishRecord']);
 
 // Builds Votes from [category, priority] pairs; category 'Unclear' abstains.
 function votes(...pairs) {
@@ -35,9 +40,23 @@ function votes(...pairs) {
   }));
 }
 
-function classifyAndRoute(voteList) {
+// A message that contains no outage phrase.
+const PLAIN_MESSAGE = 'Could the reports page offer a dark theme?';
+
+// Classifies the Votes and routes the Request, with an Enrich answer that states nothing unless overridden.
+function classifyAndRoute(voteList, { message = PLAIN_MESSAGE, ...extracted } = {}) {
   const classification = tallyVotes(voteList, CONFIG);
-  return { classification, routing: decideRouting({ classification }, CONFIG) };
+  const enrichment = buildEnrichment(extraction(extracted), classification.category, CONFIG);
+  return { classification, routing: decideRouting({ classification, enrichment, message }, CONFIG) };
+}
+
+// Routes a Request that all five Votes put in `category`, so Confidence never escalates it.
+function routeUnanimous(category, facts) {
+  return classifyAndRoute(votes(...Array.from({ length: 5 }, () => [category, 'Medium'])), facts).routing;
+}
+
+function reasonCodes(routing) {
+  return routing.escalation_reasons.map((reason) => reason.code);
 }
 
 describe('Votes that agree', () => {
@@ -167,5 +186,359 @@ describe('Priority', () => {
       votes(['Billing Issue', 'Medium'], ['Billing Issue', 'Low'], ['Billing Issue', 'High'], ['Billing Issue', 'High'], ['Billing Issue', 'Medium']),
     );
     assert.equal(classification.priority, 'High');
+  });
+});
+
+// An Enrich answer that states nothing; each test overrides only the facts it is about.
+function extraction(overrides = {}) {
+  return {
+    core_issue: 'The Customer reports a problem.',
+    affected_area: null,
+    identifiers: [],
+    urgency: { evidence: [], level: 'none' },
+    billing: { charged: null, agreed: null, currency: null },
+    security_concern: { evidence: [], suspected: false },
+    categories: [],
+    ...overrides,
+  };
+}
+
+function disputedAmount(charged, agreed) {
+  return buildEnrichment(extraction({ billing: { charged, agreed, currency: '$' } }), 'Billing Issue', CONFIG).billing
+    .disputed_amount;
+}
+
+describe('Disputed Amount', () => {
+  test('is the charged figure minus the agreed figure when both are given', () => {
+    assert.equal(disputedAmount(1240, 980), 260);
+  });
+
+  test('is the charged figure itself when it is the only figure given', () => {
+    assert.equal(disputedAmount(4800, null), 4800);
+  });
+
+  test('is none when only the agreed figure is given', () => {
+    assert.equal(disputedAmount(null, 980), null);
+  });
+
+  test('is none when neither figure is given', () => {
+    assert.equal(disputedAmount(null, null), null);
+  });
+
+  test('is none when the charge is at or below the agreed amount', () => {
+    assert.equal(disputedAmount(980, 980), null);
+    assert.equal(disputedAmount(900, 980), null);
+  });
+
+  test('is exact to the cent', () => {
+    assert.equal(disputedAmount(1240.1, 980.05), 260.05);
+  });
+});
+
+describe('Secondary Intents', () => {
+  test('are the other Categories the Request contains, never the winning Category', () => {
+    const enrichment = buildEnrichment(
+      extraction({ categories: ['Incident/Outage', 'Billing Issue'] }),
+      'Incident/Outage',
+      CONFIG,
+    );
+    assert.deepEqual(enrichment.secondary_intents, ['Billing Issue']);
+  });
+
+  test('are listed once each, most serious first', () => {
+    const enrichment = buildEnrichment(
+      extraction({ categories: ['Feature Request', 'Billing Issue', 'Feature Request', 'Bug Report'] }),
+      'Technical Question',
+      CONFIG,
+    );
+    assert.deepEqual(enrichment.secondary_intents, ['Bug Report', 'Billing Issue', 'Feature Request']);
+  });
+
+  test('are every Category the Request contains when there is no winning Category', () => {
+    const enrichment = buildEnrichment(extraction({ categories: ['Billing Issue'] }), null, CONFIG);
+    assert.deepEqual(enrichment.secondary_intents, ['Billing Issue']);
+  });
+});
+
+describe('Enrichment', () => {
+  test('carries every extracted fact into the Triage Record, with the computed Disputed Amount', () => {
+    const enrichment = buildEnrichment(
+      extraction({
+        core_issue: 'Invoice INV-77 charges more than the contract rate.',
+        affected_area: 'invoicing',
+        identifiers: [{ type: 'invoice', value: 'INV-77' }],
+        urgency: { evidence: ['before Monday'], level: 'soon' },
+        billing: { charged: 1500, agreed: 1000, currency: '€' },
+        security_concern: { evidence: [], suspected: false },
+        categories: ['Billing Issue', 'Feature Request'],
+      }),
+      'Billing Issue',
+      CONFIG,
+    );
+    assert.deepEqual(enrichment, {
+      core_issue: 'Invoice INV-77 charges more than the contract rate.',
+      affected_area: 'invoicing',
+      identifiers: [{ type: 'invoice', value: 'INV-77' }],
+      urgency: { level: 'soon', evidence: ['before Monday'] },
+      billing: { charged: 1500, agreed: 1000, currency: '€', disputed_amount: 500 },
+      security_concern: { suspected: false, evidence: [] },
+      secondary_intents: ['Feature Request'],
+    });
+  });
+});
+
+describe('Escalation Reasons', () => {
+  test('incident_category: every Incident/Outage is escalated, keeping its Proposed Queue', () => {
+    const routing = routeUnanimous('Incident/Outage');
+    assert.equal(routing.proposed_queue, 'Engineering');
+    assert.equal(routing.queue, 'Escalation');
+    assert.equal(routing.escalated, true);
+    assert.deepEqual(reasonCodes(routing), ['incident_category']);
+    assert.match(routing.escalation_reasons[0].detail, /Incident\/Outage/);
+  });
+
+  test('incident_category does not apply to any other Category', () => {
+    const routing = routeUnanimous('Bug Report');
+    assert.equal(routing.queue, 'Engineering');
+    assert.deepEqual(reasonCodes(routing), []);
+  });
+
+  test('disputed_amount_over_limit: a Disputed Amount over 500 is escalated, with the amount in the detail', () => {
+    const routing = routeUnanimous('Billing Issue', { billing: { charged: 4800, agreed: 1200, currency: '$' } });
+    assert.equal(routing.proposed_queue, 'Billing');
+    assert.equal(routing.queue, 'Escalation');
+    assert.deepEqual(reasonCodes(routing), ['disputed_amount_over_limit']);
+    assert.match(routing.escalation_reasons[0].detail, /\$3,600\b.*\b500\b/);
+  });
+
+  test('disputed_amount_over_limit does not apply to a Disputed Amount of exactly 500', () => {
+    const routing = routeUnanimous('Billing Issue', { billing: { charged: 1500, agreed: 1000, currency: '$' } });
+    assert.equal(routing.queue, 'Billing');
+    assert.deepEqual(reasonCodes(routing), []);
+  });
+
+  test('disputed_amount_over_limit applies a cent over 500, and to a charge given without an agreed amount', () => {
+    const overByACent = routeUnanimous('Billing Issue', { billing: { charged: 1500.01, agreed: 1000, currency: '$' } });
+    assert.deepEqual(reasonCodes(overByACent), ['disputed_amount_over_limit']);
+    const chargeOnly = routeUnanimous('Billing Issue', { billing: { charged: 2400, agreed: null, currency: 'EUR' } });
+    assert.deepEqual(reasonCodes(chargeOnly), ['disputed_amount_over_limit']);
+    assert.match(chargeOnly.escalation_reasons[0].detail, /2,400 EUR.*no agreed amount/);
+  });
+
+  test('disputed_amount_over_limit writes cents in full and keeps a currency symbol before the number', () => {
+    const cents = routeUnanimous('Billing Issue', { billing: { charged: 1240.5, agreed: 700, currency: '$' } });
+    assert.match(cents.escalation_reasons[0].detail, /\$540\.50 .*charged \$1,240\.50, agreed \$700\./);
+    const symbol = routeUnanimous('Billing Issue', { billing: { charged: 3600, agreed: null, currency: 'US$' } });
+    assert.match(symbol.escalation_reasons[0].detail, /US\$3,600 /);
+  });
+
+  test('security_concern: a suspected security concern is escalated, quoting its evidence', () => {
+    const routing = routeUnanimous('Technical Question', {
+      security_concern: {
+        evidence: ['someone reset our API keys', 'none of us did it'],
+        suspected: true,
+      },
+    });
+    assert.equal(routing.proposed_queue, 'Support');
+    assert.equal(routing.queue, 'Escalation');
+    assert.deepEqual(reasonCodes(routing), ['security_concern']);
+    assert.match(routing.escalation_reasons[0].detail, /"someone reset our API keys".*"none of us did it"/);
+  });
+
+  test('security_concern still applies, and says so, when the suspicion comes without quoted evidence', () => {
+    const routing = routeUnanimous('Technical Question', { security_concern: { evidence: [], suspected: true } });
+    assert.deepEqual(reasonCodes(routing), ['security_concern']);
+    assert.match(routing.escalation_reasons[0].detail, /no evidence/i);
+  });
+
+  test('security_concern does not apply when no concern is suspected', () => {
+    const routing = routeUnanimous('Technical Question', {
+      security_concern: { evidence: ['how do I rotate API keys?'], suspected: false },
+    });
+    assert.equal(routing.queue, 'Support');
+    assert.deepEqual(reasonCodes(routing), []);
+  });
+});
+
+describe('outage_phrase', () => {
+  function outagePhrase(message) {
+    const routing = routeUnanimous('Feature Request', { message });
+    return routing.escalation_reasons.find((reason) => reason.code === 'outage_phrase') ?? null;
+  }
+
+  test('escalates any Category whose message contains an outage phrase, naming the phrase', () => {
+    const routing = routeUnanimous('Feature Request', { message: 'Could you email us before each planned outage?' });
+    assert.equal(routing.proposed_queue, 'Product');
+    assert.equal(routing.queue, 'Escalation');
+    assert.deepEqual(reasonCodes(routing), ['outage_phrase']);
+    assert.match(routing.escalation_reasons[0].detail, /"outage"/);
+  });
+
+  test('matches regardless of case, quoting the phrase as the message wrote it', () => {
+    assert.match(outagePhrase('URGENT: the Site Is Down again.').detail, /"Site Is Down"/);
+  });
+
+  test('matches the plural of a phrase', () => {
+    assert.match(outagePhrase('We had two outages this week.').detail, /"outages"/);
+  });
+
+  test('matches the plural of a phrase whose words agree in number', () => {
+    assert.match(outagePhrase('Since noon our Systems are down.').detail, /"Systems are down"/);
+  });
+
+  test('matches across a line break or repeated spaces, quoting the phrase with single spaces', () => {
+    assert.match(outagePhrase('Since noon the service is\r\ndown for us.').detail, /"service is down"/);
+    assert.match(outagePhrase('The site  is   down.').detail, /"site is down"/);
+  });
+
+  test('does not match a phrase embedded in a longer word', () => {
+    assert.equal(outagePhrase('The site is downloading the update very slowly.'), null);
+  });
+
+  test('does not apply to a message without an outage phrase', () => {
+    assert.equal(outagePhrase(PLAIN_MESSAGE), null);
+  });
+
+  test('names every phrase the message contains in one reason', () => {
+    const routing = routeUnanimous('Feature Request', { message: 'The service is down. Is this a planned outage?' });
+    assert.deepEqual(reasonCodes(routing), ['outage_phrase']);
+    assert.match(routing.escalation_reasons[0].detail, /phrases "outage" and "service is down"/);
+  });
+});
+
+describe('Several Escalation Reasons', () => {
+  test('accumulate on one record, each with its own detail, and it keeps its Proposed Queue', () => {
+    const { routing } = classifyAndRoute(
+      votes(['Incident/Outage', 'High'], ['Billing Issue', 'Medium'], ['Incident/Outage', 'High'], ['Billing Issue', 'High'], ['Incident/Outage', 'High']),
+      {
+        message: 'Reports are down for everyone, a stranger changed our admin email, and we were billed $900 over our plan.',
+        billing: { charged: 900, agreed: null, currency: '$' },
+        security_concern: { evidence: ['a stranger changed our admin email'], suspected: true },
+      },
+    );
+    assert.equal(routing.proposed_queue, 'Engineering');
+    assert.equal(routing.queue, 'Escalation');
+    assert.equal(routing.escalated, true);
+    assert.deepEqual(reasonCodes(routing), [
+      'low_confidence',
+      'incident_category',
+      'outage_phrase',
+      'disputed_amount_over_limit',
+      'security_concern',
+    ]);
+    const details = routing.escalation_reasons.map((reason) => reason.detail);
+    assert.match(details[2], /"down for everyone"/);
+    assert.match(details[3], /\$900\b/);
+    assert.match(details[4], /"a stranger changed our admin email"/);
+  });
+});
+
+// A Summarize answer; each test overrides only the sentences it is about.
+function summaryAnswer(overrides = {}) {
+  return {
+    why_human_needed: null,
+    what_is_wrong: 'Invoice INV-77 charges $1,500 against an agreed $1,000.',
+    next_step: 'Check INV-77 against the contract and refund the difference.',
+    ...overrides,
+  };
+}
+
+// Finishes a record that all five Votes put in `category`, with the given Summarize answer.
+function finishUnanimous(category, answer, facts) {
+  const voteList = votes(...Array.from({ length: 5 }, () => [category, 'Medium']));
+  const { classification, routing } = classifyAndRoute(voteList, facts);
+  const decided = { request_id: 'req-1', classification, routing };
+  return finishRecord(decided, answer, CONFIG, '2026-12-12T10:00:00.000Z');
+}
+
+describe('Summary', () => {
+  test('of a record that is not escalated says what is wrong, then the next step', () => {
+    const record = finishUnanimous('Billing Issue', summaryAnswer());
+    assert.equal(
+      record.summary,
+      'Invoice INV-77 charges $1,500 against an agreed $1,000. Check INV-77 against the contract and refund the difference.',
+    );
+  });
+
+  test('of a record that is not escalated leaves out a why-a-human-is-needed sentence the model wrote anyway', () => {
+    const record = finishUnanimous('Billing Issue', summaryAnswer({ why_human_needed: 'A person should check this.' }));
+    assert.doesNotMatch(record.summary, /A person should check this/);
+  });
+
+  test('of an escalated record opens with why a human is needed', () => {
+    const record = finishUnanimous(
+      'Incident/Outage',
+      summaryAnswer({
+        why_human_needed: 'Reports have failed for every user since 08:00, so on-call must look now.',
+        what_is_wrong: 'Report REP-4 times out for all users.',
+        next_step: 'Page the on-call engineer and check the reporting service.',
+      }),
+    );
+    assert.equal(
+      record.summary,
+      'Reports have failed for every user since 08:00, so on-call must look now. ' +
+        'Report REP-4 times out for all users. Page the on-call engineer and check the reporting service.',
+    );
+  });
+
+  test('of an escalated record still opens with why a human is needed when the model left that sentence out', () => {
+    const facts = { security_concern: { evidence: ['a stranger changed our admin email'], suspected: true } };
+    for (const missing of [null, '  ']) {
+      const record = finishUnanimous('Incident/Outage', summaryAnswer({ why_human_needed: missing }), facts);
+      assert.equal(
+        record.summary,
+        'A human is needed because it is classified as Incident/Outage and a security concern is suspected. ' +
+          'Invoice INV-77 charges $1,500 against an agreed $1,000. Check INV-77 against the contract and refund the difference.',
+      );
+    }
+  });
+});
+
+describe('Triage Record', () => {
+  test('carries every field the spec lists, in its order, with when and with what it was processed', () => {
+    const voteList = votes(...Array.from({ length: 5 }, () => ['Billing Issue', 'Medium']));
+    const classification = tallyVotes(voteList, CONFIG);
+    const enrichment = buildEnrichment(extraction(), classification.category, CONFIG);
+    const request = {
+      request_id: 'req-1',
+      channel: 'Web Form',
+      received_at: '2026-12-12T09:59:00.000Z',
+      message: PLAIN_MESSAGE,
+    };
+    const routing = decideRouting({ classification, enrichment, message: request.message }, CONFIG);
+    const record = finishRecord(
+      { ...request, classification, enrichment, routing },
+      summaryAnswer(),
+      CONFIG,
+      '2026-12-12T10:00:00.000Z',
+    );
+
+    assert.deepEqual(Object.keys(record), [
+      'request_id',
+      'channel',
+      'received_at',
+      'message',
+      'classification',
+      'enrichment',
+      'routing',
+      'summary',
+      'processed_at',
+      'model',
+      'workflow_version',
+    ]);
+    assert.deepEqual(Object.keys(record.classification), ['category', 'priority', 'confidence', 'votes', 'rationale']);
+    assert.deepEqual(Object.keys(record.enrichment), [
+      'core_issue',
+      'affected_area',
+      'identifiers',
+      'urgency',
+      'billing',
+      'security_concern',
+      'secondary_intents',
+    ]);
+    assert.deepEqual(Object.keys(record.routing), ['proposed_queue', 'queue', 'escalated', 'escalation_reasons']);
+    assert.equal(record.processed_at, '2026-12-12T10:00:00.000Z');
+    assert.equal(record.model, CONFIG.model);
+    assert.equal(record.workflow_version, CONFIG.workflow_version);
   });
 });

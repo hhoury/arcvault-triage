@@ -5,8 +5,10 @@
 //   1. Clears the Queue folders and the combined file.
 //   2. Posts the invalid payloads: each must get a 400 and leave no file.
 //   3. Posts the chosen test Requests about 60 seconds apart, to stay inside Groq's free-plan token budget.
-//      It asserts the Category (where the test set does), the final Queue and its folder, and that every
-//      expected Escalation Reason is present. Priority and Confidence are printed, never asserted.
+//      It asserts the Category (where the test set does), the final Queue and its folder, that every
+//      expected Escalation Reason is present, the Disputed Amount where the test set gives one, that the
+//      record has every field the spec lists, and that its Summary has 2–3 sentences.
+//      Priority and Confidence are printed, never asserted; so are the Identifiers and the Summary.
 //   4. Writes the run's Triage Records to one combined file.
 //
 // Usage: node scripts/replay.mjs [request-id ...]     (no IDs: the whole test set)
@@ -22,8 +24,36 @@ const QUEUES = ['Engineering', 'Product', 'Billing', 'Support', 'Escalation'];
 const COMBINED_FILE = join(RECORDS_DIR, 'triage-records.json');
 const REQUEST_SPACING_MS = 60_000;
 const CONFIDENCE_THRESHOLD = 0.7;
+// The spec's "Triage Record" fields: those at the top level, then those inside each group.
+const RECORD_FIELDS = [
+  'request_id',
+  'channel',
+  'received_at',
+  'message',
+  'classification',
+  'enrichment',
+  'routing',
+  'summary',
+  'processed_at',
+  'model',
+  'workflow_version',
+];
+const RECORD_GROUP_FIELDS = {
+  classification: ['category', 'priority', 'confidence', 'votes', 'rationale'],
+  enrichment: [
+    'core_issue',
+    'affected_area',
+    'identifiers',
+    'urgency',
+    'billing',
+    'security_concern',
+    'secondary_intents',
+  ],
+  routing: ['proposed_queue', 'queue', 'escalated', 'escalation_reasons'],
+};
 
-// The spec's test set. `category: null` means the Category is not asserted.
+// The spec's test set. `category: null` means the Category is not asserted, and the Disputed Amount
+// is asserted only where `disputed_amount` is given.
 const TEST_SET = [
   {
     request_id: 'sample-01',
@@ -43,7 +73,7 @@ const TEST_SET = [
     request_id: 'sample-03',
     channel: 'Support Portal',
     message: 'Invoice #8821 shows a charge of $1,240 but our contract rate is $980/month. Can someone look into this?',
-    expected: { category: 'Billing Issue', priority: 'Medium', queue: 'Billing', reasons: [] },
+    expected: { category: 'Billing Issue', priority: 'Medium', queue: 'Billing', reasons: [], disputed_amount: 260 },
   },
   {
     request_id: 'sample-04',
@@ -70,7 +100,13 @@ const TEST_SET = [
     channel: 'Support Portal',
     message:
       'Invoice #9120 charged us $4,800 for December, but our contract is $1,200/month. Please fix this before our finance close on Friday.',
-    expected: { category: 'Billing Issue', priority: 'Medium', queue: 'Escalation', reasons: ['disputed_amount_over_limit'] },
+    expected: {
+      category: 'Billing Issue',
+      priority: 'Medium',
+      queue: 'Escalation',
+      reasons: ['disputed_amount_over_limit'],
+      disputed_amount: 3600,
+    },
   },
   {
     request_id: 'edge-08',
@@ -88,6 +124,7 @@ const TEST_SET = [
       priority: 'High',
       queue: 'Escalation',
       reasons: ['incident_category', 'disputed_amount_over_limit'],
+      disputed_amount: 600,
     },
   },
   {
@@ -162,16 +199,18 @@ try {
   }
 
   console.log(
-    `\nTest Requests, about ${REQUEST_SPACING_MS / 1000} seconds apart: Category, Queue and Escalation Reasons are asserted.`,
+    `\nTest Requests, about ${REQUEST_SPACING_MS / 1000} seconds apart: Category, Queue, Escalation Reasons, Disputed Amount, ` +
+      'the record\'s fields and the Summary\'s length are asserted.',
   );
   let nextPostAt = 0;
   for (const testCase of testCases) {
     await sleep(nextPostAt - Date.now());
     nextPostAt = Date.now() + REQUEST_SPACING_MS;
-    const { failures, notes } = await checkTestRequest(testCase);
+    const { failures, notes, summary } = await checkTestRequest(testCase);
     checks += 1;
     if (failures.length > 0) failedChecks += 1;
     console.log(`  ${failures.length === 0 ? 'PASS' : 'FAIL'}  ${testCase.request_id}  ${notes.join('  ')}`);
+    if (summary !== undefined) console.log(`          summary: ${summary}`);
     for (const failure of failures) console.log(`          ${failure}`);
   }
 
@@ -212,7 +251,7 @@ async function checkTestRequest({ request_id, channel, message, expected }) {
   if (status !== 200) return { failures: [`expected HTTP 200, got ${status}: ${JSON.stringify(record)}`], notes: [] };
 
   const failures = [];
-  const { classification = {}, routing = {} } = record ?? {};
+  const { classification = {}, enrichment, routing = {} } = record ?? {};
   if (expected.category !== null && classification.category !== expected.category) {
     failures.push(`Category: expected ${expected.category}, got ${classification.category}`);
   }
@@ -220,6 +259,20 @@ async function checkTestRequest({ request_id, channel, message, expected }) {
   const reasons = (routing.escalation_reasons ?? []).map((reason) => reason.code);
   const missing = expected.reasons.filter((code) => !reasons.includes(code));
   if (missing.length > 0) failures.push(`missing Escalation Reasons: ${missing.join(', ')}`);
+  const disputedAmount = enrichment?.billing?.disputed_amount ?? null;
+  if (expected.disputed_amount !== undefined && disputedAmount !== expected.disputed_amount) {
+    failures.push(`Disputed Amount: expected ${expected.disputed_amount}, got ${disputedAmount}`);
+  }
+  const missingFields = [
+    ...RECORD_FIELDS.filter((field) => !Object.hasOwn(record ?? {}, field)),
+    ...Object.entries(RECORD_GROUP_FIELDS).flatMap(([group, fields]) =>
+      fields.filter((field) => !Object.hasOwn(record?.[group] ?? {}, field)).map((field) => `${group}.${field}`),
+    ),
+  ];
+  if (missingFields.length > 0) failures.push(`missing fields: ${missingFields.join(', ')}`);
+  const summary = record?.summary;
+  const sentences = typeof summary === 'string' ? countSentences(summary) : 0;
+  if (sentences < 2 || sentences > 3) failures.push(`Summary: expected 2–3 sentences, got ${sentences}`);
   const folders = await foldersHolding(request_id);
   if (folders.length !== 1 || folders[0] !== expected.queue) {
     failures.push(`expected one saved file, in ${expected.queue}/; found it in: ${folders.join(', ') || 'no folder'}`);
@@ -229,12 +282,33 @@ async function checkTestRequest({ request_id, channel, message, expected }) {
   const notes = [
     `${classification.category ?? 'no Category'} → ${routing.queue}`,
     `reasons ${reasons.join(', ') || 'none'}${extra.length > 0 ? ` (extra: ${extra.join(', ')})` : ''}`,
+    `identifiers ${(enrichment?.identifiers ?? []).map(({ type, value }) => `${type} ${value}`).join(', ') || 'none'}`,
+    `disputed ${disputedAmount ?? 'none'}`,
     `priority ${classification.priority} (expected ${expected.priority ?? 'not set'})`,
     `confidence ${classification.confidence?.toFixed(2)} (expected ${
       expected.reasons.includes('low_confidence') ? '<' : '≥'
     } ${CONFIDENCE_THRESHOLD.toFixed(2)})`,
+    `summary ${sentences} sentences`,
   ];
-  return { failures, notes };
+  return { failures, notes, summary };
+}
+
+// Words that end in a full stop without ending a sentence. A Summary should not use them, but if it does, they
+// must not fail the sentence count.
+const ABBREVIATIONS = new Set(['approx', 'dr', 'inc', 'jr', 'ltd', 'mr', 'mrs', 'ms', 'no', 'sr', 'st', 'vs']);
+
+// Counts sentences: a word that ends in ".", "!" or "?" (and any closing quote or bracket) ends one, unless it
+// is an initial ("J."), an initialism ("p.m.", "e.g.") or a listed abbreviation ("vs."). Text after the last
+// such word counts as one more. "$1,240.50" and "arcvault.io/user" end nothing, because no space follows the dot.
+function countSentences(text) {
+  const words = text.trim().split(/\s+/).filter((word) => word !== '');
+  return words.filter((word, index) => {
+    if (index === words.length - 1) return true;
+    const stop = word.match(/^(.*?)[.!?]+["'”’)\]]*$/);
+    if (stop === null) return false;
+    const [, stem] = stop;
+    return !(/^(?:[a-z]\.)*[a-z]$/i.test(stem) || ABBREVIATIONS.has(stem.toLowerCase()));
+  }).length;
 }
 
 async function foldersHolding(requestId) {

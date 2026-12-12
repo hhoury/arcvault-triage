@@ -2,7 +2,7 @@
 
 An n8n workflow that receives customer Requests from ArcVault's three Channels (Email, Web Form and Support Portal) at one webhook. `GLOSSARY.md` defines the domain terms, and `docs/adr/` records the design decisions.
 
-The webhook enforces the Request contract below. Five independent Votes then classify each valid Request, and deterministic rules route it to its Queue (ADR 0002). The Triage Record is saved in that Queue's folder and returned. Enrichment and the Summary are not built yet, so those fields are `null`.
+The webhook enforces the Request contract below. Five independent Votes then classify each valid Request (ADR 0002), and one Enrich call extracts the facts its receiving team acts on. Deterministic rules compute the Disputed Amount, check every Escalation Reason, and route the Request to its Queue or to the Escalation Queue. A last Summarize call then writes the Summary for whoever receives the record. The Triage Record is saved in that Queue's folder and returned.
 
 ## Run it
 
@@ -24,19 +24,17 @@ Open the editor at <http://localhost:5678> and log in with `N8N_OWNER_EMAIL` and
 Then replay the test set against the live webhook:
 
 ```sh
-node scripts/replay.mjs sample-01 sample-02 sample-03 sample-04 edge-06   # the Requests this version handles
-node scripts/replay.mjs                                                  # all ten test Requests
+node scripts/replay.mjs                       # all ten test Requests
+node scripts/replay.mjs sample-03 edge-07     # only the Requests named
 ```
-
-`sample-05` and `edge-07` to `edge-10` expect Escalation Reasons that this version does not check yet, so the full run fails on them for now.
 
 The replay tool:
 1. clears the Queue folders
 2. posts invalid payloads: each must get a 400 that names exactly its invalid fields, and must leave no file
-3. posts the chosen test Requests about 60 seconds apart, to stay inside Groq's free-plan token budget. It asserts the Category (where the test set does), the final Queue and the folder holding the saved file, and that every expected Escalation Reason is present. Priority and Confidence are printed next to their expected values, never asserted.
+3. posts the chosen test Requests about 60 seconds apart, to stay inside Groq's free-plan token budget. It asserts the Category (where the test set does), the final Queue and the folder holding the saved file, that every expected Escalation Reason is present, and the Disputed Amount where the test set gives one, that the record has every field listed below, and that its Summary has 2–3 sentences. Priority and Confidence are printed next to their expected values, never asserted. The Identifiers and the Summary are printed too.
 4. writes the run's Triage Records to `records/triage-records.json`
 
-It exits non-zero when any check fails. Each test Request costs five model calls.
+It exits non-zero when any check fails. Each test Request costs seven model calls: five Votes, one Enrich call and one Summarize call.
 
 The decision rules have unit tests that make no model calls and need no running n8n. They load the rules from the workflow export:
 
@@ -65,8 +63,8 @@ Other fields are ignored.
 {
   "request_id": "msg-1042",
   "channel": "Email",
-  "message": "The dashboard will not load for me since this morning.",
   "received_at": "2026-12-12T09:30:00.000Z",
+  "message": "The dashboard will not load for me since this morning.",
   "classification": {
     "category": "Bug Report",
     "priority": "Medium",
@@ -74,16 +72,38 @@ Other fields are ignored.
     "votes": { "Incident/Outage": 1, "Bug Report": 4, "Billing Issue": 0, "Technical Question": 0, "Feature Request": 0, "Unclear": 0 },
     "rationale": "A single user reports that the dashboard fails to load."
   },
-  "enrichment": null,
+  "enrichment": {
+    "core_issue": "The Customer's dashboard has not loaded since this morning.",
+    "affected_area": "dashboard",
+    "identifiers": [],
+    "urgency": { "level": "none", "evidence": [] },
+    "billing": { "charged": null, "agreed": null, "currency": null, "disputed_amount": null },
+    "security_concern": { "suspected": false, "evidence": [] },
+    "secondary_intents": []
+  },
   "routing": { "proposed_queue": "Engineering", "queue": "Engineering", "escalated": false, "escalation_reasons": [] },
-  "summary": null,
-  "processed_at": "2026-12-12T09:30:04.120Z",
+  "summary": "The Customer's dashboard has not loaded since this morning, and only they report it. Reproduce the dashboard load for their account and check this morning's errors.",
+  "processed_at": "2026-12-12T09:30:05.480Z",
   "model": "openai/gpt-oss-120b",
-  "workflow_version": "0.2.0"
+  "workflow_version": "0.5.0"
 }
 ```
 
-Confidence below 0.70 adds the Escalation Reason `low_confidence` and sends the record to `Escalation`. The record keeps its `proposed_queue`. When every Vote is Unclear, `category` and `proposed_queue` are `null` and Confidence is 0.
+The enrichment holds only what the message states; an absent fact is `null` or an empty list. Identifiers are typed `account`, `invoice`, `error_code` or `other`, and quoted exactly as written. Urgency is `none`, `soon` or `now`. Both Urgency and a suspected security concern carry the Customer's own words as evidence. The billing figures are filled in only when the Customer disputes a charge. Code, not the model, computes `disputed_amount`: the charged figure minus the agreed figure when that is positive, the charged figure when it is the only one given, and otherwise `null`. Amounts are compared at face value, whatever the currency. `secondary_intents` lists the other Categories the message contains, never the winning one, most serious first.
+
+Each Escalation Reason is checked on its own. Every one that applies is listed in `escalation_reasons` with its `code` and a `detail` a reviewer can read without opening the message:
+
+| Code | Applies when | The detail gives |
+|---|---|---|
+| `low_confidence` | Confidence is below 0.70 | the Vote count behind it |
+| `incident_category` | the Category is Incident/Outage | the Category |
+| `outage_phrase` | the message contains an outage phrase: outage, down for all users, down for everyone, service is down, site is down or system is down. Matching ignores case and line breaks, counts only whole words, and includes plurals ("outages", "systems are down"). | each phrase, as the message wrote it |
+| `disputed_amount_over_limit` | the Disputed Amount is over 500; exactly 500 is not | the Disputed Amount and both billing figures |
+| `security_concern` | the enrichment marks a suspected security concern | the Customer's words that raised it |
+
+Any reason sends the record to `Escalation`, and it keeps its `proposed_queue` so a reviewer can forward it in one step. When every Vote is Unclear, `category` and `proposed_queue` are `null` and Confidence is 0. The Confidence threshold, the Disputed Amount limit and the outage phrases are set in the workflow's Config node.
+
+The `summary` is written after routing by one call that is given only the Triage Record and told to use only its facts. The model writes one sentence on what is wrong, with the key Identifiers, and one on a suggested next step; code joins them. An escalated record's Summary opens with a third sentence on why a human is needed. If the model leaves that sentence out, code writes one that names the Escalation Reasons in plain words. The Summary's temperature is set in the Config node.
 
 **400** lists every invalid field:
 
