@@ -324,6 +324,13 @@ describe('Escalation Reasons', () => {
     assert.match(chargeOnly.escalation_reasons[0].detail, /2,400 EUR.*no agreed amount/);
   });
 
+  test('disputed_amount_over_limit writes cents in full and keeps a currency symbol before the number', () => {
+    const cents = routeUnanimous('Billing Issue', { billing: { charged: 1240.5, agreed: 700, currency: '$' } });
+    assert.match(cents.escalation_reasons[0].detail, /\$540\.50 .*charged \$1,240\.50, agreed \$700\./);
+    const symbol = routeUnanimous('Billing Issue', { billing: { charged: 3600, agreed: null, currency: 'US$' } });
+    assert.match(symbol.escalation_reasons[0].detail, /US\$3,600 /);
+  });
+
   test('security_concern: a suspected security concern is escalated, quoting its evidence', () => {
     const routing = routeUnanimous('Technical Question', {
       security_concern: {
@@ -372,6 +379,15 @@ describe('outage_phrase', () => {
 
   test('matches the plural of a phrase', () => {
     assert.match(outagePhrase('We had two outages this week.').detail, /"outages"/);
+  });
+
+  test('matches the plural of a phrase whose words agree in number', () => {
+    assert.match(outagePhrase('Since noon our Systems are down.').detail, /"Systems are down"/);
+  });
+
+  test('matches across a line break or repeated spaces, quoting the phrase with single spaces', () => {
+    assert.match(outagePhrase('Since noon the service is\r\ndown for us.').detail, /"service is down"/);
+    assert.match(outagePhrase('The site  is   down.').detail, /"site is down"/);
   });
 
   test('does not match a phrase embedded in a longer word', () => {

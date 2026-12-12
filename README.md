@@ -97,7 +97,7 @@ Each Escalation Reason is checked on its own. Every one that applies is listed i
 |---|---|---|
 | `low_confidence` | Confidence is below 0.70 | the Vote count behind it |
 | `incident_category` | the Category is Incident/Outage | the Category |
-| `outage_phrase` | the message contains an outage phrase: outage, down for all users, down for everyone, service is down, site is down or system is down. Matching ignores case and counts only whole words; a plural "s" also matches ("outages"). | each phrase, as the message wrote it |
+| `outage_phrase` | the message contains an outage phrase: outage, down for all users, down for everyone, service is down, site is down or system is down. Matching ignores case and line breaks, counts only whole words, and includes plurals ("outages", "systems are down"). | each phrase, as the message wrote it |
 | `disputed_amount_over_limit` | the Disputed Amount is over 500; exactly 500 is not | the Disputed Amount and both billing figures |
 | `security_concern` | the enrichment marks a suspected security concern | the Customer's words that raised it |
 
