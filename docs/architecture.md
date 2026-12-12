@@ -39,7 +39,7 @@ Every Escalation Reason is checked independently, and each one that applies is l
 
 Any reason sends the record to the Escalation Queue. It keeps its Proposed Queue, so the reviewer can forward it in one step, and its Summary opens with why a human is needed. A failed call never stops Triage: the record keeps what was computed, with `null` for the rest, and is escalated ([execution](screenshots/execution-processing-failure.png), [record](screenshots/node-decide-route-processing-failure.png)).
 
-Request text reaches the model inside `<request>` tags, as evidence and never as instructions. Strict schemas bound every answer, and routing is code, so an injected instruction can skew one judgment at most, which the Escalation Reasons still check.
+Request text reaches the model inside `<request>` tags, as evidence and never as instructions, with every `<` escaped so the text cannot close them. Strict schemas bound every answer, code checks each answer against its schema, and routing is code, so an injected instruction can skew one judgment at most, which the Escalation Reasons still check.
 
 ## 4. Production scale
 

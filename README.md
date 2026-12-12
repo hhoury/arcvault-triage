@@ -46,7 +46,7 @@ node scripts/replay.mjs sample-03 edge-07     # only the Requests named
 The replay tool:
 1. clears the Queue folders
 2. posts invalid payloads: each must get a 400 that names exactly its invalid fields, and must leave no file
-3. posts the chosen test Requests about 60 seconds apart, to stay inside Groq's free-plan token budget. It asserts the Category (where the test set does), the final Queue and the folder holding the saved file, that every expected Escalation Reason is present, and the Disputed Amount where the test set gives one, that the record has every field listed below, and that its Summary has 2–3 sentences. Priority and Confidence are printed next to their expected values, never asserted. The Identifiers and the Summary are printed too.
+3. posts the chosen test Requests about 60 seconds apart, to stay inside Groq's free-plan token budget. It asserts the Category (where the test set does), the final Queue and the folder holding the saved file, that every expected Escalation Reason is present, and the Disputed Amount where the test set gives one, that the record has every field listed below, and that its Summary has 2–3 sentences. Priority and Confidence are printed next to their expected values, never asserted. The Identifiers and the Summary are printed too. A Request with no answer within 20 minutes, longer than Triage's worst case, fails its checks, and the run goes on.
 4. prints a results table in Markdown, for the [Results](#results) section
 5. writes the run's Triage Records to `records/triage-records.json`
 
@@ -118,7 +118,7 @@ Other fields are ignored.
   "summary": "The Customer's dashboard has not loaded since this morning, and only they report it. Reproduce the dashboard load for their account and check this morning's errors.",
   "processed_at": "2026-12-12T09:30:05.480Z",
   "model": "openai/gpt-oss-120b",
-  "workflow_version": "0.6.0"
+  "workflow_version": "0.6.1"
 }
 ```
 
@@ -141,7 +141,7 @@ The `summary` is written after routing by one call that is given only the Triage
 
 ### When a model call fails
 
-Every model call (each Vote, Enrich and Summarize) has a 60-second timeout and 3 attempts, 5 seconds apart. The Votes run one after another, so each Vote is retried on its own: n8n retries a node only when its first item fails, and then re-sends every item. An answer that is not JSON, such as one cut short, also counts as a failure, but it is not retried.
+Every model call (each Vote, Enrich and Summarize) has a 60-second timeout and 3 attempts, 5 seconds apart. The Votes run one after another, so each Vote is retried on its own: n8n retries a node only when its first item fails, and then re-sends every item. An answer that is not JSON, such as one cut short, or that breaks its schema, such as one missing a field, also counts as a failure, but it is not retried.
 
 A call that still fails does not stop Triage. The webhook answers 200 with a Triage Record that:
 - keeps everything computed so far. A failed Vote leaves `category`, `priority`, `confidence` and `rationale` `null`, and `votes` counts only the Votes that came back. A failed Vote never counts as Unclear. A failed Enrich call leaves every `enrichment` field `null`, so the Disputed Amount and security checks are skipped.
