@@ -2,7 +2,7 @@
 
 An n8n workflow that receives customer Requests from ArcVault's three Channels (Email, Web Form and Support Portal) at one webhook. `GLOSSARY.md` defines the domain terms, and `docs/adr/` records the design decisions.
 
-The webhook enforces the Request contract below. Five independent Votes then classify each valid Request, and deterministic rules route it to its Queue (ADR 0002). The Triage Record is saved in that Queue's folder and returned. Enrichment and the Summary are not built yet, so those fields are `null`.
+The webhook enforces the Request contract below. Five independent Votes then classify each valid Request (ADR 0002), and one Enrich call extracts the facts its receiving team acts on. Deterministic rules compute the Disputed Amount and route the Request to its Queue. The Triage Record is saved in that Queue's folder and returned. The Summary is not built yet, so that field is `null`.
 
 ## Run it
 
@@ -33,10 +33,10 @@ node scripts/replay.mjs                                                  # all t
 The replay tool:
 1. clears the Queue folders
 2. posts invalid payloads: each must get a 400 that names exactly its invalid fields, and must leave no file
-3. posts the chosen test Requests about 60 seconds apart, to stay inside Groq's free-plan token budget. It asserts the Category (where the test set does), the final Queue and the folder holding the saved file, and that every expected Escalation Reason is present. Priority and Confidence are printed next to their expected values, never asserted.
+3. posts the chosen test Requests about 60 seconds apart, to stay inside Groq's free-plan token budget. It asserts the Category (where the test set does), the final Queue and the folder holding the saved file, that every expected Escalation Reason is present, and the Disputed Amount where the test set gives one. Priority and Confidence are printed next to their expected values, never asserted. The Identifiers are printed too.
 4. writes the run's Triage Records to `records/triage-records.json`
 
-It exits non-zero when any check fails. Each test Request costs five model calls.
+It exits non-zero when any check fails. Each test Request costs six model calls: five Votes and one Enrich call.
 
 The decision rules have unit tests that make no model calls and need no running n8n. They load the rules from the workflow export:
 
@@ -74,14 +74,24 @@ Other fields are ignored.
     "votes": { "Incident/Outage": 1, "Bug Report": 4, "Billing Issue": 0, "Technical Question": 0, "Feature Request": 0, "Unclear": 0 },
     "rationale": "A single user reports that the dashboard fails to load."
   },
-  "enrichment": null,
+  "enrichment": {
+    "core_issue": "The Customer's dashboard has not loaded since this morning.",
+    "affected_area": "dashboard",
+    "identifiers": [],
+    "urgency": { "level": "none", "evidence": [] },
+    "billing": { "charged": null, "agreed": null, "currency": null, "disputed_amount": null },
+    "security_concern": { "suspected": false, "evidence": [] },
+    "secondary_intents": []
+  },
   "routing": { "proposed_queue": "Engineering", "queue": "Engineering", "escalated": false, "escalation_reasons": [] },
   "summary": null,
   "processed_at": "2026-12-12T09:30:04.120Z",
   "model": "openai/gpt-oss-120b",
-  "workflow_version": "0.2.0"
+  "workflow_version": "0.3.0"
 }
 ```
+
+The enrichment holds only what the message states; an absent fact is `null` or an empty list. Identifiers are typed `account`, `invoice`, `error_code` or `other`, and quoted exactly as written. Urgency is `none`, `soon` or `now`, with the Customer's words as evidence, and so is a suspected security concern. Code, not the model, computes `disputed_amount`: the charged figure minus the agreed figure when that is positive, the charged figure when it is the only one given, and otherwise `null`. Amounts are compared at face value, whatever the currency. `secondary_intents` lists the other Categories the message contains, never the winning one, most serious first.
 
 Confidence below 0.70 adds the Escalation Reason `low_confidence` and sends the record to `Escalation`. The record keeps its `proposed_queue`. When every Vote is Unclear, `category` and `proposed_queue` are `null` and Confidence is 0.
 

@@ -24,7 +24,11 @@ function loadRegion(nodeName, regionName, bindings) {
 }
 
 const { CONFIG } = loadRegion('Config', 'Config', ['CONFIG']);
-const { tallyVotes, decideRouting } = loadRegion('Decide Route', 'Decision rules', ['tallyVotes', 'decideRouting']);
+const { tallyVotes, decideRouting, buildEnrichment } = loadRegion('Decide Route', 'Decision rules', [
+  'tallyVotes',
+  'decideRouting',
+  'buildEnrichment',
+]);
 
 // Builds Votes from [category, priority] pairs; category 'Unclear' abstains.
 function votes(...pairs) {
@@ -167,5 +171,103 @@ describe('Priority', () => {
       votes(['Billing Issue', 'Medium'], ['Billing Issue', 'Low'], ['Billing Issue', 'High'], ['Billing Issue', 'High'], ['Billing Issue', 'Medium']),
     );
     assert.equal(classification.priority, 'High');
+  });
+});
+
+// An Enrich answer that states nothing; each test overrides only the facts it is about.
+function extraction(overrides = {}) {
+  return {
+    core_issue: 'The Customer reports a problem.',
+    affected_area: null,
+    identifiers: [],
+    urgency: { evidence: [], level: 'none' },
+    billing: { charged: null, agreed: null, currency: null },
+    security_concern: { evidence: [], suspected: false },
+    intents: [],
+    ...overrides,
+  };
+}
+
+function disputedAmount(charged, agreed) {
+  return buildEnrichment(extraction({ billing: { charged, agreed, currency: '$' } }), 'Billing Issue', CONFIG).billing
+    .disputed_amount;
+}
+
+describe('Disputed Amount', () => {
+  test('is the charged figure minus the agreed figure when both are given', () => {
+    assert.equal(disputedAmount(1240, 980), 260);
+  });
+
+  test('is the charged figure itself when it is the only figure given', () => {
+    assert.equal(disputedAmount(4800, null), 4800);
+  });
+
+  test('is none when only the agreed figure is given', () => {
+    assert.equal(disputedAmount(null, 980), null);
+  });
+
+  test('is none when neither figure is given', () => {
+    assert.equal(disputedAmount(null, null), null);
+  });
+
+  test('is none when the charge is at or below the agreed amount', () => {
+    assert.equal(disputedAmount(980, 980), null);
+    assert.equal(disputedAmount(900, 980), null);
+  });
+
+  test('is exact to the cent', () => {
+    assert.equal(disputedAmount(1240.1, 980.05), 260.05);
+  });
+});
+
+describe('Secondary Intents', () => {
+  test('are the other Categories the Request contains, never the winning Category', () => {
+    const enrichment = buildEnrichment(
+      extraction({ intents: ['Incident/Outage', 'Billing Issue'] }),
+      'Incident/Outage',
+      CONFIG,
+    );
+    assert.deepEqual(enrichment.secondary_intents, ['Billing Issue']);
+  });
+
+  test('are listed once each, most serious first', () => {
+    const enrichment = buildEnrichment(
+      extraction({ intents: ['Feature Request', 'Billing Issue', 'Feature Request', 'Bug Report'] }),
+      'Technical Question',
+      CONFIG,
+    );
+    assert.deepEqual(enrichment.secondary_intents, ['Bug Report', 'Billing Issue', 'Feature Request']);
+  });
+
+  test('are every Category the Request contains when there is no winning Category', () => {
+    const enrichment = buildEnrichment(extraction({ intents: ['Billing Issue'] }), null, CONFIG);
+    assert.deepEqual(enrichment.secondary_intents, ['Billing Issue']);
+  });
+});
+
+describe('Enrichment', () => {
+  test('carries every extracted fact into the Triage Record, with the computed Disputed Amount', () => {
+    const enrichment = buildEnrichment(
+      extraction({
+        core_issue: 'Invoice INV-77 charges more than the contract rate.',
+        affected_area: 'invoicing',
+        identifiers: [{ type: 'invoice', value: 'INV-77' }],
+        urgency: { evidence: ['before Monday'], level: 'soon' },
+        billing: { charged: 1500, agreed: 1000, currency: '€' },
+        security_concern: { evidence: [], suspected: false },
+        intents: ['Billing Issue', 'Feature Request'],
+      }),
+      'Billing Issue',
+      CONFIG,
+    );
+    assert.deepEqual(enrichment, {
+      core_issue: 'Invoice INV-77 charges more than the contract rate.',
+      affected_area: 'invoicing',
+      identifiers: [{ type: 'invoice', value: 'INV-77' }],
+      urgency: { level: 'soon', evidence: ['before Monday'] },
+      billing: { charged: 1500, agreed: 1000, currency: '€', disputed_amount: 500 },
+      security_concern: { suspected: false, evidence: [] },
+      secondary_intents: ['Feature Request'],
+    });
   });
 });
