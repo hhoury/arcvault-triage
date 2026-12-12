@@ -9,7 +9,8 @@
 //      expected Escalation Reason is present, the Disputed Amount where the test set gives one, that the
 //      record has every field the spec lists, and that its Summary has 2–3 sentences.
 //      Priority and Confidence are printed, never asserted; so are the Identifiers and the Summary.
-//   4. Writes the run's Triage Records to one combined file.
+//   4. Prints the results as a Markdown table, for the README.
+//   5. Writes the run's Triage Records to one combined file.
 //
 // Usage: node scripts/replay.mjs [request-id ...]     (no IDs: the whole test set)
 //   e.g. node scripts/replay.mjs sample-01 sample-02 edge-06
@@ -206,17 +207,20 @@ try {
       'the record\'s fields and the Summary\'s length are asserted.',
   );
   let nextPostAt = 0;
+  const results = [];
   for (const testCase of testCases) {
     await sleep(nextPostAt - Date.now());
     nextPostAt = Date.now() + REQUEST_SPACING_MS;
-    const { failures, notes, summary } = await checkTestRequest(testCase);
+    const { failures, notes, summary, record } = await checkTestRequest(testCase);
     checks += 1;
     if (failures.length > 0) failedChecks += 1;
+    results.push({ testCase, record, passed: failures.length === 0 });
     console.log(`  ${failures.length === 0 ? 'PASS' : 'FAIL'}  ${testCase.request_id}  ${notes.join('  ')}`);
     if (summary !== undefined) console.log(`          summary: ${summary}`);
     for (const failure of failures) console.log(`          ${failure}`);
   }
 
+  if (results.length > 0) console.log(`\nResults table, in Markdown for the README:\n\n${resultsTable(results)}`);
   const recordCount = await writeCombinedFile(testCases);
   console.log(`\nWrote ${recordCount} Triage Record${recordCount === 1 ? '' : 's'} to ${COMBINED_FILE}.`);
   console.log(`${checks - failedChecks} of ${checks} checks passed.`);
@@ -247,6 +251,40 @@ async function clearRecords() {
       if (name.endsWith('.json')) await rm(join(folder, name));
     }
   }
+}
+
+// One row per test Request: each actual value, with the expected one beside it when they differ.
+function resultsTable(results) {
+  const withExpected = (actual, expected) =>
+    expected === undefined || expected === null || actual === expected ? `${actual}` : `${actual} (expected ${expected})`;
+  const rows = results.map(({ testCase: { request_id, channel, expected }, record, passed }) => {
+    const { classification, routing } = record ?? {};
+    const confidence = typeof classification?.confidence === 'number' ? classification.confidence.toFixed(2) : '—';
+    const reasons = (routing?.escalation_reasons ?? []).map(({ code }) => `\`${code}\``).join(', ') || 'none';
+    return [
+      `\`${request_id}\``,
+      channel,
+      withExpected(classification?.category ?? 'none', expected.category),
+      withExpected(classification?.priority ?? '—', expected.priority),
+      confidence,
+      withExpected(routing?.queue ?? '—', expected.queue),
+      routing?.proposed_queue ?? 'none',
+      reasons,
+      passed ? 'PASS' : 'FAIL',
+    ];
+  });
+  const header = [
+    'Request',
+    'Channel',
+    'Category',
+    'Priority',
+    'Confidence',
+    'Queue',
+    'Proposed Queue',
+    'Escalation Reasons',
+    'Result',
+  ];
+  return [header, header.map(() => '---'), ...rows].map((cells) => `| ${cells.join(' | ')} |`).join('\n');
 }
 
 async function checkTestRequest({ request_id, channel, message, expected }) {
@@ -293,7 +331,7 @@ async function checkTestRequest({ request_id, channel, message, expected }) {
     } ${CONFIDENCE_THRESHOLD.toFixed(2)})`,
     `summary ${sentences} sentences`,
   ];
-  return { failures, notes, summary };
+  return { failures, notes, summary, record };
 }
 
 // Counts sentences: a word that ends in ".", "!" or "?" (and any closing quote or bracket) ends one, unless it
