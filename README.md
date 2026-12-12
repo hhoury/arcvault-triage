@@ -2,7 +2,7 @@
 
 An n8n workflow that receives customer Requests from ArcVault's three Channels (Email, Web Form and Support Portal) at one webhook. `GLOSSARY.md` defines the domain terms, and `docs/adr/` records the design decisions.
 
-The webhook enforces the Request contract below. Five independent Votes then classify each valid Request (ADR 0002), and one Enrich call extracts the facts its receiving team acts on. Deterministic rules compute the Disputed Amount and route the Request to its Queue. The Triage Record is saved in that Queue's folder and returned. The Summary is not built yet, so that field is `null`.
+The webhook enforces the Request contract below. Five independent Votes then classify each valid Request (ADR 0002), and one Enrich call extracts the facts its receiving team acts on. Deterministic rules compute the Disputed Amount, check every Escalation Reason, and route the Request to its Queue or to the Escalation Queue. The Triage Record is saved in that Queue's folder and returned. The Summary is not built yet, so that field is `null`.
 
 ## Run it
 
@@ -24,11 +24,9 @@ Open the editor at <http://localhost:5678> and log in with `N8N_OWNER_EMAIL` and
 Then replay the test set against the live webhook:
 
 ```sh
-node scripts/replay.mjs sample-01 sample-02 sample-03 sample-04 edge-06   # the Requests this version handles
-node scripts/replay.mjs                                                  # all ten test Requests
+node scripts/replay.mjs                       # all ten test Requests
+node scripts/replay.mjs sample-03 edge-07     # only the Requests named
 ```
-
-`sample-05` and `edge-07` to `edge-10` expect Escalation Reasons that this version does not check yet, so the full run fails on them for now.
 
 The replay tool:
 1. clears the Queue folders
@@ -87,13 +85,23 @@ Other fields are ignored.
   "summary": null,
   "processed_at": "2026-12-12T09:30:04.120Z",
   "model": "openai/gpt-oss-120b",
-  "workflow_version": "0.3.0"
+  "workflow_version": "0.4.0"
 }
 ```
 
 The enrichment holds only what the message states; an absent fact is `null` or an empty list. Identifiers are typed `account`, `invoice`, `error_code` or `other`, and quoted exactly as written. Urgency is `none`, `soon` or `now`. Both Urgency and a suspected security concern carry the Customer's own words as evidence. The billing figures are filled in only when the Customer disputes a charge. Code, not the model, computes `disputed_amount`: the charged figure minus the agreed figure when that is positive, the charged figure when it is the only one given, and otherwise `null`. Amounts are compared at face value, whatever the currency. `secondary_intents` lists the other Categories the message contains, never the winning one, most serious first.
 
-Confidence below 0.70 adds the Escalation Reason `low_confidence` and sends the record to `Escalation`. The record keeps its `proposed_queue`. When every Vote is Unclear, `category` and `proposed_queue` are `null` and Confidence is 0.
+Each Escalation Reason is checked on its own. Every one that applies is listed in `escalation_reasons` with its `code` and a `detail` a reviewer can read without opening the message:
+
+| Code | Applies when | The detail gives |
+|---|---|---|
+| `low_confidence` | Confidence is below 0.70 | the Vote count behind it |
+| `incident_category` | the Category is Incident/Outage | the Category |
+| `outage_phrase` | the message contains an outage phrase: outage, down for all users, down for everyone, service is down, site is down or system is down. Matching ignores case and counts only whole words; a plural "s" also matches ("outages"). | each phrase, as the message wrote it |
+| `disputed_amount_over_limit` | the Disputed Amount is over 500; exactly 500 is not | the Disputed Amount and both billing figures |
+| `security_concern` | the enrichment marks a suspected security concern | the Customer's words that raised it |
+
+Any reason sends the record to `Escalation`, and it keeps its `proposed_queue` so a reviewer can forward it in one step. When every Vote is Unclear, `category` and `proposed_queue` are `null` and Confidence is 0. The Confidence threshold, the Disputed Amount limit and the outage phrases are set in the workflow's Config node.
 
 **400** lists every invalid field:
 

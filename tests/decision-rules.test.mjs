@@ -39,9 +39,23 @@ function votes(...pairs) {
   }));
 }
 
-function classifyAndRoute(voteList) {
+// A message that contains no outage phrase.
+const PLAIN_MESSAGE = 'Could the reports page offer a dark theme?';
+
+// Classifies the Votes and routes the Request, with an Enrich answer that states nothing unless overridden.
+function classifyAndRoute(voteList, { message = PLAIN_MESSAGE, ...extracted } = {}) {
   const classification = tallyVotes(voteList, CONFIG);
-  return { classification, routing: decideRouting({ classification }, CONFIG) };
+  const enrichment = buildEnrichment(extraction(extracted), classification.category, CONFIG);
+  return { classification, routing: decideRouting({ classification, enrichment, message }, CONFIG) };
+}
+
+// Routes a Request that all five Votes put in `category`, so Confidence never escalates it.
+function routeUnanimous(category, facts) {
+  return classifyAndRoute(votes(...Array.from({ length: 5 }, () => [category, 'Medium'])), facts).routing;
+}
+
+function reasonCodes(routing) {
+  return routing.escalation_reasons.map((reason) => reason.code);
 }
 
 describe('Votes that agree', () => {
@@ -269,5 +283,135 @@ describe('Enrichment', () => {
       security_concern: { suspected: false, evidence: [] },
       secondary_intents: ['Feature Request'],
     });
+  });
+});
+
+describe('Escalation Reasons', () => {
+  test('incident_category: every Incident/Outage is escalated, keeping its Proposed Queue', () => {
+    const routing = routeUnanimous('Incident/Outage');
+    assert.equal(routing.proposed_queue, 'Engineering');
+    assert.equal(routing.queue, 'Escalation');
+    assert.equal(routing.escalated, true);
+    assert.deepEqual(reasonCodes(routing), ['incident_category']);
+    assert.match(routing.escalation_reasons[0].detail, /Incident\/Outage/);
+  });
+
+  test('incident_category does not apply to any other Category', () => {
+    const routing = routeUnanimous('Bug Report');
+    assert.equal(routing.queue, 'Engineering');
+    assert.deepEqual(reasonCodes(routing), []);
+  });
+
+  test('disputed_amount_over_limit: a Disputed Amount over 500 is escalated, with the amount in the detail', () => {
+    const routing = routeUnanimous('Billing Issue', { billing: { charged: 4800, agreed: 1200, currency: '$' } });
+    assert.equal(routing.proposed_queue, 'Billing');
+    assert.equal(routing.queue, 'Escalation');
+    assert.deepEqual(reasonCodes(routing), ['disputed_amount_over_limit']);
+    assert.match(routing.escalation_reasons[0].detail, /\$3,600\b.*\b500\b/);
+  });
+
+  test('disputed_amount_over_limit does not apply to a Disputed Amount of exactly 500', () => {
+    const routing = routeUnanimous('Billing Issue', { billing: { charged: 1500, agreed: 1000, currency: '$' } });
+    assert.equal(routing.queue, 'Billing');
+    assert.deepEqual(reasonCodes(routing), []);
+  });
+
+  test('disputed_amount_over_limit applies a cent over 500, and to a charge given without an agreed amount', () => {
+    const overByACent = routeUnanimous('Billing Issue', { billing: { charged: 1500.01, agreed: 1000, currency: '$' } });
+    assert.deepEqual(reasonCodes(overByACent), ['disputed_amount_over_limit']);
+    const chargeOnly = routeUnanimous('Billing Issue', { billing: { charged: 2400, agreed: null, currency: 'EUR' } });
+    assert.deepEqual(reasonCodes(chargeOnly), ['disputed_amount_over_limit']);
+    assert.match(chargeOnly.escalation_reasons[0].detail, /2,400 EUR.*no agreed amount/);
+  });
+
+  test('security_concern: a suspected security concern is escalated, quoting its evidence', () => {
+    const routing = routeUnanimous('Technical Question', {
+      security_concern: {
+        evidence: ['someone reset our API keys', 'none of us did it'],
+        suspected: true,
+      },
+    });
+    assert.equal(routing.proposed_queue, 'Support');
+    assert.equal(routing.queue, 'Escalation');
+    assert.deepEqual(reasonCodes(routing), ['security_concern']);
+    assert.match(routing.escalation_reasons[0].detail, /"someone reset our API keys".*"none of us did it"/);
+  });
+
+  test('security_concern still applies, and says so, when the suspicion comes without quoted evidence', () => {
+    const routing = routeUnanimous('Technical Question', { security_concern: { evidence: [], suspected: true } });
+    assert.deepEqual(reasonCodes(routing), ['security_concern']);
+    assert.match(routing.escalation_reasons[0].detail, /no evidence/i);
+  });
+
+  test('security_concern does not apply when no concern is suspected', () => {
+    const routing = routeUnanimous('Technical Question', {
+      security_concern: { evidence: ['how do I rotate API keys?'], suspected: false },
+    });
+    assert.equal(routing.queue, 'Support');
+    assert.deepEqual(reasonCodes(routing), []);
+  });
+});
+
+describe('outage_phrase', () => {
+  function outagePhrase(message) {
+    const routing = routeUnanimous('Feature Request', { message });
+    return routing.escalation_reasons.find((reason) => reason.code === 'outage_phrase') ?? null;
+  }
+
+  test('escalates any Category whose message contains an outage phrase, naming the phrase', () => {
+    const routing = routeUnanimous('Feature Request', { message: 'Could you email us before each planned outage?' });
+    assert.equal(routing.proposed_queue, 'Product');
+    assert.equal(routing.queue, 'Escalation');
+    assert.deepEqual(reasonCodes(routing), ['outage_phrase']);
+    assert.match(routing.escalation_reasons[0].detail, /"outage"/);
+  });
+
+  test('matches regardless of case, quoting the phrase as the message wrote it', () => {
+    assert.match(outagePhrase('URGENT: the Site Is Down again.').detail, /"Site Is Down"/);
+  });
+
+  test('matches the plural of a phrase', () => {
+    assert.match(outagePhrase('We had two outages this week.').detail, /"outages"/);
+  });
+
+  test('does not match a phrase embedded in a longer word', () => {
+    assert.equal(outagePhrase('The site is downloading the update very slowly.'), null);
+  });
+
+  test('does not apply to a message without an outage phrase', () => {
+    assert.equal(outagePhrase(PLAIN_MESSAGE), null);
+  });
+
+  test('names every phrase the message contains in one reason', () => {
+    const routing = routeUnanimous('Feature Request', { message: 'The service is down. Is this a planned outage?' });
+    assert.deepEqual(reasonCodes(routing), ['outage_phrase']);
+    assert.match(routing.escalation_reasons[0].detail, /phrases "outage" and "service is down"/);
+  });
+});
+
+describe('Several Escalation Reasons', () => {
+  test('accumulate on one record, each with its own detail, and it keeps its Proposed Queue', () => {
+    const { routing } = classifyAndRoute(
+      votes(['Incident/Outage', 'High'], ['Billing Issue', 'Medium'], ['Incident/Outage', 'High'], ['Billing Issue', 'High'], ['Incident/Outage', 'High']),
+      {
+        message: 'Reports are down for everyone, a stranger changed our admin email, and we were billed $900 over our plan.',
+        billing: { charged: 900, agreed: null, currency: '$' },
+        security_concern: { evidence: ['a stranger changed our admin email'], suspected: true },
+      },
+    );
+    assert.equal(routing.proposed_queue, 'Engineering');
+    assert.equal(routing.queue, 'Escalation');
+    assert.equal(routing.escalated, true);
+    assert.deepEqual(reasonCodes(routing), [
+      'low_confidence',
+      'incident_category',
+      'outage_phrase',
+      'disputed_amount_over_limit',
+      'security_concern',
+    ]);
+    const details = routing.escalation_reasons.map((reason) => reason.detail);
+    assert.match(details[2], /"down for everyone"/);
+    assert.match(details[3], /\$900\b/);
+    assert.match(details[4], /"a stranger changed our admin email"/);
   });
 });
