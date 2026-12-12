@@ -562,6 +562,21 @@ describe('processing_failure', () => {
       },
     ]);
   });
+
+  test('an answer that is JSON but not an object, and an error without a message, are failures, not crashes', () => {
+    const noContent = { choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: null } }] };
+    const record = decideRecord(
+      REQUEST,
+      { votes: voteResponses('Bug Report', noContent), enrich: { error: { name: 'Error', status: 502 } } },
+      CONFIG,
+    );
+    assert.deepEqual(record.routing.escalation_reasons, [
+      {
+        code: 'processing_failure',
+        detail: '1 of 5 Votes failed: the answer is not a JSON object. Enrich failed: HTTP 502 with no error message.',
+      },
+    ]);
+  });
 });
 
 // A Summarize answer; each test overrides only the sentences it is about.
@@ -651,6 +666,15 @@ describe('Summary after a processing failure', () => {
       escalated: true,
       escalation_reasons: [{ code: 'processing_failure', detail: 'Summarize failed: HTTP 500 Internal Server Error.' }],
     });
+  });
+
+  test('is the template when the Summarize answer is JSON but not an object', () => {
+    const decided = decideRecord(REQUEST, { votes: voteResponses('Billing Issue'), enrich: answered(extraction()) }, CONFIG);
+    const record = finishRecord(decided, answered(null), CONFIG, '2026-12-12T10:00:00.000Z');
+    assert.equal(record.summary, MANUAL_TRIAGE_SUMMARY);
+    assert.deepEqual(record.routing.escalation_reasons, [
+      { code: 'processing_failure', detail: 'Summarize failed: the answer is not a JSON object.' },
+    ]);
   });
 });
 

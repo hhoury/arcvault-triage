@@ -116,7 +116,7 @@ A call that still fails does not stop Triage. The webhook answers 200 with a Tri
 - has a fixed Summary asking for manual triage. Summarize is not called after an earlier failure.
 - lands in `Escalation`, keeping its `proposed_queue` when there is one.
 
-In the worst case, every call times out on all 3 attempts. A Request then takes about 3 minutes per call, which is longer than most callers wait. Production would acknowledge first and run Triage from a durable queue; that is out of scope for this version.
+In the worst case, every call times out on all 3 attempts. Each call then takes about 3 minutes (3 attempts of 60 seconds and two 5-second waits). The calls run one after another, and Summarize is skipped after a failure, so the six other calls keep the webhook open for about 19 minutes, longer than any caller waits. Production would acknowledge the Request first and run Triage from a durable job queue; that is out of scope for this version.
 
 **400** lists every invalid field:
 
