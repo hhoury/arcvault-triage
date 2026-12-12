@@ -103,7 +103,7 @@ Each Escalation Reason is checked on its own. Every one that applies is listed i
 
 Any reason sends the record to `Escalation`, and it keeps its `proposed_queue` so a reviewer can forward it in one step. When every Vote is Unclear, `category` and `proposed_queue` are `null` and Confidence is 0. The Confidence threshold, the Disputed Amount limit and the outage phrases are set in the workflow's Config node.
 
-The `summary` is written after routing, by one call that sees only the Triage Record, so it uses only the record's facts. The model writes one sentence on what is wrong, with the key Identifiers, and one on a suggested next step; code joins them. An escalated record's Summary opens with a third sentence on why a human is needed. If the model leaves that sentence out, code writes one from the Escalation Reasons' codes. The Summary's temperature is set in the Config node.
+The `summary` is written after routing by one call that is given only the Triage Record and told to use only its facts. The model writes one sentence on what is wrong, with the key Identifiers, and one on a suggested next step; code joins them. An escalated record's Summary opens with a third sentence on why a human is needed. If the model leaves that sentence out, code writes one that names the Escalation Reasons in plain words. The Summary's temperature is set in the Config node.
 
 **400** lists every invalid field:
 

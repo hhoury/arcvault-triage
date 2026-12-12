@@ -24,21 +24,21 @@ const QUEUES = ['Engineering', 'Product', 'Billing', 'Support', 'Escalation'];
 const COMBINED_FILE = join(RECORDS_DIR, 'triage-records.json');
 const REQUEST_SPACING_MS = 60_000;
 const CONFIDENCE_THRESHOLD = 0.7;
-// The spec's "Triage Record" fields: the top level, then the fields of each group.
-const RECORD_FIELDS = {
-  '': [
-    'request_id',
-    'channel',
-    'received_at',
-    'message',
-    'classification',
-    'enrichment',
-    'routing',
-    'summary',
-    'processed_at',
-    'model',
-    'workflow_version',
-  ],
+// The spec's "Triage Record" fields: those at the top level, then those inside each group.
+const RECORD_FIELDS = [
+  'request_id',
+  'channel',
+  'received_at',
+  'message',
+  'classification',
+  'enrichment',
+  'routing',
+  'summary',
+  'processed_at',
+  'model',
+  'workflow_version',
+];
+const RECORD_GROUP_FIELDS = {
   classification: ['category', 'priority', 'confidence', 'votes', 'rationale'],
   enrichment: [
     'core_issue',
@@ -263,10 +263,12 @@ async function checkTestRequest({ request_id, channel, message, expected }) {
   if (expected.disputed_amount !== undefined && disputedAmount !== expected.disputed_amount) {
     failures.push(`Disputed Amount: expected ${expected.disputed_amount}, got ${disputedAmount}`);
   }
-  const missingFields = Object.entries(RECORD_FIELDS).flatMap(([group, fields]) => {
-    const holder = group === '' ? record : record?.[group];
-    return fields.filter((field) => !Object.hasOwn(holder ?? {}, field)).map((field) => (group ? `${group}.${field}` : field));
-  });
+  const missingFields = [
+    ...RECORD_FIELDS.filter((field) => !Object.hasOwn(record ?? {}, field)),
+    ...Object.entries(RECORD_GROUP_FIELDS).flatMap(([group, fields]) =>
+      fields.filter((field) => !Object.hasOwn(record?.[group] ?? {}, field)).map((field) => `${group}.${field}`),
+    ),
+  ];
   if (missingFields.length > 0) failures.push(`missing fields: ${missingFields.join(', ')}`);
   const summary = record?.summary;
   const sentences = typeof summary === 'string' ? countSentences(summary) : 0;
@@ -291,14 +293,22 @@ async function checkTestRequest({ request_id, channel, message, expected }) {
   return { failures, notes, summary };
 }
 
-// Counts sentences, splitting where ".", "!" or "?" (and any closing quote or bracket) is followed by whitespace
-// and then anything but a lowercase letter, unless the stop ends an initialism. So "e.g. the", "2 p.m. EST",
-// "$1,240.50" and "arcvault.io/user" split nothing.
+// Words that end in a full stop without ending a sentence. A Summary should not use them, but if it does, they
+// must not fail the sentence count.
+const ABBREVIATIONS = new Set(['approx', 'dr', 'inc', 'jr', 'ltd', 'mr', 'mrs', 'ms', 'no', 'sr', 'st', 'vs']);
+
+// Counts sentences: a word that ends in ".", "!" or "?" (and any closing quote or bracket) ends one, unless it
+// is an initial ("J."), an initialism ("p.m.", "e.g.") or a listed abbreviation ("vs."). Text after the last
+// such word counts as one more. "$1,240.50" and "arcvault.io/user" end nothing, because no space follows the dot.
 function countSentences(text) {
-  return text
-    .trim()
-    .split(/(?<=[.!?]["'”’)\]]*)(?<!\b(?:[a-zA-Z]\.){2,})\s+(?=[^\sa-z])/)
-    .filter((sentence) => sentence !== '').length;
+  const words = text.trim().split(/\s+/).filter((word) => word !== '');
+  return words.filter((word, index) => {
+    if (index === words.length - 1) return true;
+    const stop = word.match(/^(.*?)[.!?]+["'”’)\]]*$/);
+    if (stop === null) return false;
+    const [, stem] = stop;
+    return !(/^(?:[a-z]\.)*[a-z]$/i.test(stem) || ABBREVIATIONS.has(stem.toLowerCase()));
+  }).length;
 }
 
 async function foldersHolding(requestId) {

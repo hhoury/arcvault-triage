@@ -1,6 +1,6 @@
-// Unit tests of the decision rules: the pure functions in the workflow's "Decide Route" and
-// "Finish Triage Record" Code nodes, and the policy in its "Config" node. Both load from the committed workflow export, the single
-// source of truth, so these tests make no model calls and need no running n8n.
+// Unit tests of the decision rules: the pure functions in the workflow's "Decide Route" and "Finish Triage
+// Record" Code nodes, and the policy in its "Config" node. All load from the committed workflow export, the
+// single source of truth, so these tests make no model calls and need no running n8n.
 //
 // Usage: node --test tests/decision-rules.test.mjs
 
@@ -487,7 +487,7 @@ describe('Summary', () => {
       const record = finishUnanimous('Incident/Outage', summaryAnswer({ why_human_needed: missing }), facts);
       assert.equal(
         record.summary,
-        'A human is needed because of incident_category and security_concern. ' +
+        'A human is needed because it is classified as Incident/Outage and a security concern is suspected. ' +
           'Invoice INV-77 charges $1,500 against an agreed $1,000. Check INV-77 against the contract and refund the difference.',
       );
     }
@@ -538,7 +538,7 @@ describe('Triage Record', () => {
     ]);
     assert.deepEqual(Object.keys(record.routing), ['proposed_queue', 'queue', 'escalated', 'escalation_reasons']);
     assert.equal(record.processed_at, '2026-12-12T10:00:00.000Z');
-    assert.equal(record.model, 'openai/gpt-oss-120b');
+    assert.equal(record.model, CONFIG.model);
     assert.equal(record.workflow_version, CONFIG.workflow_version);
   });
 });
