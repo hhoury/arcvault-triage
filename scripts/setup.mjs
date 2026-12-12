@@ -4,8 +4,9 @@
 //   1. Creates .env from .env.example and fills in every empty secret.
 //   2. Starts n8n with Docker Compose and waits until it is ready.
 //   3. Creates the n8n owner login from .env, unless an owner already exists.
-//   4. Imports the workflow from its committed export and publishes it.
-//   5. Waits until n8n serves the version just published.
+//   4. Stores the Groq API key from .env as an n8n Header Auth credential, encrypted in n8n's store.
+//   5. Imports the workflow from its committed export and publishes it.
+//   6. Waits until n8n serves the version just published.
 //
 // Usage: node scripts/setup.mjs
 
@@ -29,6 +30,9 @@ const WORKFLOW_FILE_IN_CONTAINER = '/tmp/arcvault-triage.json';
 const N8N_URL = 'http://127.0.0.1:5678';
 const EDITOR_URL = 'http://localhost:5678';
 const PLACEHOLDER_OWNER_EMAIL = 'owner@arcvault.example';
+// The workflow export refers to the credential by this name only, so the key never appears in it.
+const GROQ_CREDENTIAL_NAME = 'Groq API key';
+const GROQ_CREDENTIAL_TYPE = 'httpHeaderAuth';
 
 if (Number(process.versions.node.split('.')[0]) < 20) {
   console.error(`Node.js 20 or later is required; this is ${process.version}.`);
@@ -55,6 +59,9 @@ async function main() {
   console.log('Checking the owner login...');
   await ensureOwner(env);
   const sessionCookie = await logIn(env);
+
+  console.log('Storing the Groq API key...');
+  await ensureGroqCredential(env.GROQ_API_KEY, sessionCookie);
 
   console.log('Importing and publishing the workflow...');
   const workflowId = importWorkflow();
@@ -98,6 +105,12 @@ function prepareEnvFile() {
   if (Object.keys(filled).length > 0) {
     writeFileSync(ENV_FILE, setEnvValues(text, filled));
     console.log(`Wrote ${Object.keys(filled).join(', ')} to .env.`);
+  }
+  if (!env.GROQ_API_KEY) {
+    throw new Error(
+      '.env has no GROQ_API_KEY. Create a free key at https://console.groq.com/keys, ' +
+        'set it as GROQ_API_KEY in .env, then re-run setup.',
+    );
   }
   return env;
 }
@@ -202,6 +215,25 @@ async function logIn(env) {
     .find((cookie) => cookie.startsWith('n8n-auth='));
   if (!authCookie) throw new Error('n8n returned no session cookie after login.');
   return authCookie;
+}
+
+// Creates the credential, or updates it so a changed key in .env takes effect on re-run.
+async function ensureGroqCredential(apiKey, sessionCookie) {
+  const credential = {
+    name: GROQ_CREDENTIAL_NAME,
+    type: GROQ_CREDENTIAL_TYPE,
+    data: { name: 'Authorization', value: `Bearer ${apiKey}` },
+  };
+  const existing = (await n8nData('GET', '/rest/credentials', { cookie: sessionCookie })).find(
+    ({ name, type }) => name === GROQ_CREDENTIAL_NAME && type === GROQ_CREDENTIAL_TYPE,
+  );
+  if (existing) {
+    await n8nData('PATCH', `/rest/credentials/${existing.id}`, { body: credential, cookie: sessionCookie });
+    console.log(`  Updated the "${GROQ_CREDENTIAL_NAME}" credential.`);
+  } else {
+    await n8nData('POST', '/rest/credentials', { body: credential, cookie: sessionCookie });
+    console.log(`  Created the "${GROQ_CREDENTIAL_NAME}" credential.`);
+  }
 }
 
 function importWorkflow() {
