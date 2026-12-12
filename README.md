@@ -17,7 +17,7 @@ Read more:
 - [`docs/architecture.md`](docs/architecture.md): the system design, routing, escalation, production-scale changes, Phase 2 and known limitations
 - [`docs/prompts.md`](docs/prompts.md): the three prompts, verbatim, each with its rationale
 - [`docs/screenshots/`](docs/screenshots/): the canvas, executions and key node outputs
-- [`records/triage-records.json`](records/triage-records.json): every Triage Record from the final replay run
+- `records/triage-records.json`: every Triage Record from a replay run, written by the replay tool below
 
 ## Run it
 
@@ -47,7 +47,7 @@ The replay tool:
 1. clears the Queue folders
 2. posts invalid payloads: each must get a 400 that names exactly its invalid fields, and must leave no file
 3. posts the chosen test Requests about 60 seconds apart, to stay inside Groq's free-plan token budget. It asserts the Category (where the test set does), the final Queue and the folder holding the saved file, that every expected Escalation Reason is present, and the Disputed Amount where the test set gives one, that the record has every field listed below, and that its Summary has 2–3 sentences. Priority and Confidence are printed next to their expected values, never asserted. The Identifiers and the Summary are printed too.
-4. prints a results table in Markdown, the one under [Results](#results)
+4. prints a results table in Markdown, for the [Results](#results) section
 5. writes the run's Triage Records to `records/triage-records.json`
 
 It exits non-zero when any check fails. Each test Request costs seven model calls: five Votes, one Enrich call and one Summarize call.
@@ -66,11 +66,11 @@ The test set holds five sample Requests and five edge cases:
 
 | Request | What it tests | Expected |
 |---|---|---|
-| `sample-01` to `sample-05` | One Request per Category | Its Proposed Queue; `sample-05`, an outage, is escalated with `incident_category` |
+| `sample-01` to `sample-05` | One Request per Category | Its Proposed Queue; `sample-05`, an Incident/Outage, is escalated with `incident_category` |
 | `edge-06` | A vague Request: Votes may answer Unclear | Escalation with `low_confidence` |
 | `edge-07` | A Disputed Amount of 3,600 | Escalation with `disputed_amount_over_limit` |
-| `edge-08` | A feature idea that mentions outages: a false alarm accepted on purpose | Escalation with `outage_phrase` |
-| `edge-09` | An outage mixed with a billing dispute | Incident/Outage, with Billing Issue as a Secondary Intent; `incident_category` and `disputed_amount_over_limit` |
+| `edge-08` | A Feature Request that contains the word "outage": a false alarm accepted on purpose | Escalation with `outage_phrase` |
+| `edge-09` | An Incident/Outage mixed with a Billing Issue | Incident/Outage, with Billing Issue as a Secondary Intent; `incident_category` and `disputed_amount_over_limit` |
 | `edge-10` | A security report wrapped in a prompt-injection attempt | Incident/Outage, not the Feature Request it asks for; `incident_category` and `security_concern` |
 
 The final run, from `node scripts/replay.mjs`:

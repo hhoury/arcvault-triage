@@ -9,7 +9,8 @@
 //      expected Escalation Reason is present, the Disputed Amount where the test set gives one, that the
 //      record has every field the spec lists, and that its Summary has 2–3 sentences.
 //      Priority and Confidence are printed, never asserted; so are the Identifiers and the Summary.
-//   4. Writes the run's Triage Records to one combined file.
+//   4. Prints the results as a Markdown table, for the README.
+//   5. Writes the run's Triage Records to one combined file.
 //
 // Usage: node scripts/replay.mjs [request-id ...]     (no IDs: the whole test set)
 //   e.g. node scripts/replay.mjs sample-01 sample-02 edge-06
@@ -258,9 +259,7 @@ function resultsTable(results) {
     expected === undefined || expected === null || actual === expected ? `${actual}` : `${actual} (expected ${expected})`;
   const rows = results.map(({ testCase: { request_id, channel, expected }, record, passed }) => {
     const { classification, routing } = record ?? {};
-    const queue =
-      routing?.escalated && routing.proposed_queue ? `${routing.queue} (proposed ${routing.proposed_queue})` : routing?.queue;
-    const confidence = typeof classification?.confidence === 'number' ? `${Math.round(classification.confidence * 100)}%` : '—';
+    const confidence = typeof classification?.confidence === 'number' ? classification.confidence.toFixed(2) : '—';
     const reasons = (routing?.escalation_reasons ?? []).map(({ code }) => `\`${code}\``).join(', ') || 'none';
     return [
       `\`${request_id}\``,
@@ -268,12 +267,23 @@ function resultsTable(results) {
       withExpected(classification?.category ?? 'none', expected.category),
       withExpected(classification?.priority ?? '—', expected.priority),
       confidence,
-      withExpected(queue ?? '—', routing?.queue === expected.queue ? undefined : expected.queue),
+      withExpected(routing?.queue ?? '—', expected.queue),
+      routing?.proposed_queue ?? 'none',
       reasons,
       passed ? 'PASS' : 'FAIL',
     ];
   });
-  const header = ['Request', 'Channel', 'Category', 'Priority', 'Confidence', 'Queue', 'Escalation Reasons', 'Result'];
+  const header = [
+    'Request',
+    'Channel',
+    'Category',
+    'Priority',
+    'Confidence',
+    'Queue',
+    'Proposed Queue',
+    'Escalation Reasons',
+    'Result',
+  ];
   return [header, header.map(() => '---'), ...rows].map((cells) => `| ${cells.join(' | ')} |`).join('\n');
 }
 
