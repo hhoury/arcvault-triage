@@ -1,0 +1,147 @@
+{
+  "id": "ArcVaultTriage01",
+  "name": "ArcVault Request Triage",
+  "nodes": [
+    {
+      "id": "59f30ba1-ef8c-4ab7-ab67-610e574a5d30",
+      "name": "Receive Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "e257a49b-340d-4126-8d37-7432290b9ca8",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "arcvault/requests",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "04b4f966-0010-4887-aa76-f71186d18c1b",
+      "name": "Validate Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Validates the incoming Request against the intake contract.\n// Output: { valid: true, request } with the accepted Request, or { valid: false, problems }.\n\n// ===== Request contract: pure functions, no n8n globals =====\n\n// The Request ID names the Triage Record's file, so this character set is what blocks path traversal.\nconst REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;\nconst REQUEST_ID_MAX_LENGTH = 64;\nconst CHANNELS = ['Email', 'Web Form', 'Support Portal'];\nconst MESSAGE_MAX_CHARACTERS = 5000;\n// ISO-8601 extended format with a UTC offset: YYYY-MM-DDTHH:MM, optional seconds and fraction, then Z or ±HH:MM.\nconst TIMESTAMP_PATTERN =\n  /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.(\\d+))?)?(Z|[+-](\\d{2}):(\\d{2}))$/;\n\n// Returns the timestamp as ISO-8601 UTC, or null when the value is not a valid timestamp.\nfunction toUtcTimestamp(value) {\n  const match = typeof value === 'string' ? TIMESTAMP_PATTERN.exec(value) : null;\n  if (!match) return null;\n  const [, year, month, day, hour, minute, second = '00', fraction = '', zone, offsetHour = '00', offsetMinute = '00'] =\n    match;\n  // Check ranges first: V8 rolls impossible dates over (2026-02-30 becomes March 2) instead of rejecting them.\n  const leapYear = (Number(year) % 4 === 0 && Number(year) % 100 !== 0) || Number(year) % 400 === 0;\n  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][Number(month) - 1];\n  const inRange =\n    daysInMonth !== undefined && Number(day) >= 1 && Number(day) <= daysInMonth &&\n    Number(hour) <= 23 && Number(minute) <= 59 && Number(second) <= 59 &&\n    Number(offsetHour) <= 23 && Number(offsetMinute) <= 59;\n  if (!inRange) return null;\n  // Every JavaScript engine must parse this canonical form; looser forms parse differently per engine.\n  const milliseconds = fraction.padEnd(3, '0').slice(0, 3);\n  const instant = Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}.${milliseconds}${zone}`);\n  if (Number.isNaN(instant)) return null;\n  const utc = new Date(instant).toISOString();\n  // An offset can push a year-0000 or year-9999 timestamp past four digits, which needs an expanded year.\n  return /^\\d{4}-/.test(utc) ? utc : null;\n}\n\n// Returns { request } with the accepted Request, or { problems } naming every invalid field.\n// Fields other than these four are ignored.\nfunction validateRequest(body, arrivedAt) {\n  const fields = body !== null && typeof body === 'object' && !Array.isArray(body) ? body : {};\n  const { request_id, channel, message, received_at } = fields;\n  const problems = [];\n\n  if (\n    typeof request_id !== 'string' ||\n    request_id.length > REQUEST_ID_MAX_LENGTH ||\n    !REQUEST_ID_PATTERN.test(request_id)\n  ) {\n    problems.push({\n      field: 'request_id',\n      detail: `Required: 1 to ${REQUEST_ID_MAX_LENGTH} letters, digits, '.', '_' or '-', starting with a letter or digit.`,\n    });\n  }\n  if (!CHANNELS.includes(channel)) {\n    problems.push({ field: 'channel', detail: `Required: exactly one of ${CHANNELS.join(', ')}.` });\n  }\n  const trimmedMessage = typeof message === 'string' ? message.trim() : '';\n  const messageLength = [...trimmedMessage].length; // Characters (code points), not UTF-16 units.\n  if (messageLength === 0) {\n    problems.push({ field: 'message', detail: 'Required: the text of the Request, not empty after trimming.' });\n  } else if (messageLength > MESSAGE_MAX_CHARACTERS) {\n    problems.push({\n      field: 'message',\n      detail: `Has ${messageLength} characters after trimming; the limit is ${MESSAGE_MAX_CHARACTERS}.`,\n    });\n  }\n  const receivedAt = received_at == null ? arrivedAt.toISOString() : toUtcTimestamp(received_at);\n  if (receivedAt === null) {\n    problems.push({\n      field: 'received_at',\n      detail: 'Optional, but when given must be an ISO-8601 date and time with a UTC offset, such as 2026-12-12T09:30:00Z.',\n    });\n  }\n\n  if (problems.length > 0) return { problems };\n  return { request: { request_id, channel, message: trimmedMessage, received_at: receivedAt } };\n}\n\n// ===== end of Request contract =====\n\nconst { body } = $input.first().json;\nconst { request, problems } = validateRequest(body, new Date());\nreturn [{ json: problems ? { valid: false, problems } : { valid: true, request } }];\n"
+      }
+    },
+    {
+      "id": "b43c7557-41af-408c-a396-e67504d39c92",
+      "name": "Valid Request?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "71c846fc-4a2b-4e4f-a3b6-8f1fc2aa2c1e",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4e3d527f-1489-4660-8bd9-01b8fefd5a4a",
+      "name": "Respond 200 (Accepted Request)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.request }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "d1289e1f-1c28-4d37-a50e-6b97ba3a80f6",
+      "name": "Respond 400 (Invalid Request)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        660,
+        100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: 'invalid_request', problems: $json.problems } }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Receive Request": {
+      "main": [
+        [
+          {
+            "node": "Validate Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Request": {
+      "main": [
+        [
+          {
+            "node": "Valid Request?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Request?": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 (Accepted Request)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 (Invalid Request)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
