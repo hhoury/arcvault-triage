@@ -6,8 +6,9 @@
 //   2. Posts the invalid payloads: each must get a 400 and leave no file.
 //   3. Posts the chosen test Requests about 60 seconds apart, to stay inside Groq's free-plan token budget.
 //      It asserts the Category (where the test set does), the final Queue and its folder, that every
-//      expected Escalation Reason is present, and the Disputed Amount where the test set gives one.
-//      Priority and Confidence are printed, never asserted; so are the Identifiers.
+//      expected Escalation Reason is present, the Disputed Amount where the test set gives one, that the
+//      record has every field the spec lists, and that its Summary has 2–3 sentences.
+//      Priority and Confidence are printed, never asserted; so are the Identifiers and the Summary.
 //   4. Writes the run's Triage Records to one combined file.
 //
 // Usage: node scripts/replay.mjs [request-id ...]     (no IDs: the whole test set)
@@ -23,6 +24,33 @@ const QUEUES = ['Engineering', 'Product', 'Billing', 'Support', 'Escalation'];
 const COMBINED_FILE = join(RECORDS_DIR, 'triage-records.json');
 const REQUEST_SPACING_MS = 60_000;
 const CONFIDENCE_THRESHOLD = 0.7;
+// The spec's "Triage Record" fields: the top level, then the fields of each group.
+const RECORD_FIELDS = {
+  '': [
+    'request_id',
+    'channel',
+    'received_at',
+    'message',
+    'classification',
+    'enrichment',
+    'routing',
+    'summary',
+    'processed_at',
+    'model',
+    'workflow_version',
+  ],
+  classification: ['category', 'priority', 'confidence', 'votes', 'rationale'],
+  enrichment: [
+    'core_issue',
+    'affected_area',
+    'identifiers',
+    'urgency',
+    'billing',
+    'security_concern',
+    'secondary_intents',
+  ],
+  routing: ['proposed_queue', 'queue', 'escalated', 'escalation_reasons'],
+};
 
 // The spec's test set. `category: null` means the Category is not asserted, and the Disputed Amount
 // is asserted only where `disputed_amount` is given.
@@ -171,16 +199,18 @@ try {
   }
 
   console.log(
-    `\nTest Requests, about ${REQUEST_SPACING_MS / 1000} seconds apart: Category, Queue, Escalation Reasons and Disputed Amount are asserted.`,
+    `\nTest Requests, about ${REQUEST_SPACING_MS / 1000} seconds apart: Category, Queue, Escalation Reasons, Disputed Amount, ` +
+      'the record\'s fields and the Summary\'s length are asserted.',
   );
   let nextPostAt = 0;
   for (const testCase of testCases) {
     await sleep(nextPostAt - Date.now());
     nextPostAt = Date.now() + REQUEST_SPACING_MS;
-    const { failures, notes } = await checkTestRequest(testCase);
+    const { failures, notes, summary } = await checkTestRequest(testCase);
     checks += 1;
     if (failures.length > 0) failedChecks += 1;
     console.log(`  ${failures.length === 0 ? 'PASS' : 'FAIL'}  ${testCase.request_id}  ${notes.join('  ')}`);
+    if (summary !== undefined) console.log(`          summary: ${summary}`);
     for (const failure of failures) console.log(`          ${failure}`);
   }
 
@@ -233,6 +263,14 @@ async function checkTestRequest({ request_id, channel, message, expected }) {
   if (expected.disputed_amount !== undefined && disputedAmount !== expected.disputed_amount) {
     failures.push(`Disputed Amount: expected ${expected.disputed_amount}, got ${disputedAmount}`);
   }
+  const missingFields = Object.entries(RECORD_FIELDS).flatMap(([group, fields]) => {
+    const holder = group === '' ? record : record?.[group];
+    return fields.filter((field) => !Object.hasOwn(holder ?? {}, field)).map((field) => (group ? `${group}.${field}` : field));
+  });
+  if (missingFields.length > 0) failures.push(`missing fields: ${missingFields.join(', ')}`);
+  const summary = record?.summary;
+  const sentences = typeof summary === 'string' ? countSentences(summary) : 0;
+  if (sentences < 2 || sentences > 3) failures.push(`Summary: expected 2–3 sentences, got ${sentences}`);
   const folders = await foldersHolding(request_id);
   if (folders.length !== 1 || folders[0] !== expected.queue) {
     failures.push(`expected one saved file, in ${expected.queue}/; found it in: ${folders.join(', ') || 'no folder'}`);
@@ -248,8 +286,19 @@ async function checkTestRequest({ request_id, channel, message, expected }) {
     `confidence ${classification.confidence?.toFixed(2)} (expected ${
       expected.reasons.includes('low_confidence') ? '<' : '≥'
     } ${CONFIDENCE_THRESHOLD.toFixed(2)})`,
+    `summary ${sentences} sentences`,
   ];
-  return { failures, notes };
+  return { failures, notes, summary };
+}
+
+// Counts sentences, splitting where ".", "!" or "?" (and any closing quote or bracket) is followed by whitespace
+// and then anything but a lowercase letter, unless the stop ends an initialism. So "e.g. the", "2 p.m. EST",
+// "$1,240.50" and "arcvault.io/user" split nothing.
+function countSentences(text) {
+  return text
+    .trim()
+    .split(/(?<=[.!?]["'”’)\]]*)(?<!\b(?:[a-zA-Z]\.){2,})\s+(?=[^\sa-z])/)
+    .filter((sentence) => sentence !== '').length;
 }
 
 async function foldersHolding(requestId) {

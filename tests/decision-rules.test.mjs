@@ -1,5 +1,5 @@
-// Unit tests of the decision rules: the pure functions in the workflow's "Decide Route" Code node,
-// and the policy in its "Config" node. Both load from the committed workflow export, the single
+// Unit tests of the decision rules: the pure functions in the workflow's "Decide Route" and
+// "Finish Triage Record" Code nodes, and the policy in its "Config" node. Both load from the committed workflow export, the single
 // source of truth, so these tests make no model calls and need no running n8n.
 //
 // Usage: node --test tests/decision-rules.test.mjs
@@ -29,6 +29,7 @@ const { tallyVotes, decideRouting, buildEnrichment } = loadRegion('Decide Route'
   'decideRouting',
   'buildEnrichment',
 ]);
+const { finishRecord } = loadRegion('Finish Triage Record', 'Summary rules', ['finishRecord']);
 
 // Builds Votes from [category, priority] pairs; category 'Unclear' abstains.
 function votes(...pairs) {
@@ -429,5 +430,115 @@ describe('Several Escalation Reasons', () => {
     assert.match(details[2], /"down for everyone"/);
     assert.match(details[3], /\$900\b/);
     assert.match(details[4], /"a stranger changed our admin email"/);
+  });
+});
+
+// A Summarize answer; each test overrides only the sentences it is about.
+function summaryAnswer(overrides = {}) {
+  return {
+    why_human_needed: null,
+    what_is_wrong: 'Invoice INV-77 charges $1,500 against an agreed $1,000.',
+    next_step: 'Check INV-77 against the contract and refund the difference.',
+    ...overrides,
+  };
+}
+
+// Finishes a record that all five Votes put in `category`, with the given Summarize answer.
+function finishUnanimous(category, answer, facts) {
+  const voteList = votes(...Array.from({ length: 5 }, () => [category, 'Medium']));
+  const { classification, routing } = classifyAndRoute(voteList, facts);
+  const decided = { request_id: 'req-1', classification, routing };
+  return finishRecord(decided, answer, CONFIG, '2026-12-12T10:00:00.000Z');
+}
+
+describe('Summary', () => {
+  test('of a record that is not escalated says what is wrong, then the next step', () => {
+    const record = finishUnanimous('Billing Issue', summaryAnswer());
+    assert.equal(
+      record.summary,
+      'Invoice INV-77 charges $1,500 against an agreed $1,000. Check INV-77 against the contract and refund the difference.',
+    );
+  });
+
+  test('of a record that is not escalated leaves out a why-a-human-is-needed sentence the model wrote anyway', () => {
+    const record = finishUnanimous('Billing Issue', summaryAnswer({ why_human_needed: 'A person should check this.' }));
+    assert.doesNotMatch(record.summary, /A person should check this/);
+  });
+
+  test('of an escalated record opens with why a human is needed', () => {
+    const record = finishUnanimous(
+      'Incident/Outage',
+      summaryAnswer({
+        why_human_needed: 'Reports have failed for every user since 08:00, so on-call must look now.',
+        what_is_wrong: 'Report REP-4 times out for all users.',
+        next_step: 'Page the on-call engineer and check the reporting service.',
+      }),
+    );
+    assert.equal(
+      record.summary,
+      'Reports have failed for every user since 08:00, so on-call must look now. ' +
+        'Report REP-4 times out for all users. Page the on-call engineer and check the reporting service.',
+    );
+  });
+
+  test('of an escalated record still opens with why a human is needed when the model left that sentence out', () => {
+    const facts = { security_concern: { evidence: ['a stranger changed our admin email'], suspected: true } };
+    for (const missing of [null, '  ']) {
+      const record = finishUnanimous('Incident/Outage', summaryAnswer({ why_human_needed: missing }), facts);
+      assert.equal(
+        record.summary,
+        'A human is needed because of incident_category and security_concern. ' +
+          'Invoice INV-77 charges $1,500 against an agreed $1,000. Check INV-77 against the contract and refund the difference.',
+      );
+    }
+  });
+});
+
+describe('Triage Record', () => {
+  test('carries every field the spec lists, in its order, with when and with what it was processed', () => {
+    const voteList = votes(...Array.from({ length: 5 }, () => ['Billing Issue', 'Medium']));
+    const classification = tallyVotes(voteList, CONFIG);
+    const enrichment = buildEnrichment(extraction(), classification.category, CONFIG);
+    const request = {
+      request_id: 'req-1',
+      channel: 'Web Form',
+      received_at: '2026-12-12T09:59:00.000Z',
+      message: PLAIN_MESSAGE,
+    };
+    const routing = decideRouting({ classification, enrichment, message: request.message }, CONFIG);
+    const record = finishRecord(
+      { ...request, classification, enrichment, routing },
+      summaryAnswer(),
+      CONFIG,
+      '2026-12-12T10:00:00.000Z',
+    );
+
+    assert.deepEqual(Object.keys(record), [
+      'request_id',
+      'channel',
+      'received_at',
+      'message',
+      'classification',
+      'enrichment',
+      'routing',
+      'summary',
+      'processed_at',
+      'model',
+      'workflow_version',
+    ]);
+    assert.deepEqual(Object.keys(record.classification), ['category', 'priority', 'confidence', 'votes', 'rationale']);
+    assert.deepEqual(Object.keys(record.enrichment), [
+      'core_issue',
+      'affected_area',
+      'identifiers',
+      'urgency',
+      'billing',
+      'security_concern',
+      'secondary_intents',
+    ]);
+    assert.deepEqual(Object.keys(record.routing), ['proposed_queue', 'queue', 'escalated', 'escalation_reasons']);
+    assert.equal(record.processed_at, '2026-12-12T10:00:00.000Z');
+    assert.equal(record.model, 'openai/gpt-oss-120b');
+    assert.equal(record.workflow_version, CONFIG.workflow_version);
   });
 });
