@@ -18,5 +18,5 @@ services:
       N8N_DIAGNOSTICS_ENABLED: "false"
       N8N_PERSONALIZATION_ENABLED: "false"
     volumes:
-      - ./.n8n:/home/node/.n8n
+      - ./.n8n:/home/node/.n8n # n8n's own database and settings (gitignored); workflows cannot reach it
       - ./records:/records

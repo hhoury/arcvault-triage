@@ -39,7 +39,7 @@ To stop n8n, run `docker compose stop`. To start over, delete the `.n8n` folder 
 | `request_id` | Required. 1–64 characters: letters, digits, `.`, `_` and `-`, starting with a letter or digit. It will name the Triage Record's file, so this character set is what blocks path traversal. |
 | `channel` | Required. Exactly `Email`, `Web Form` or `Support Portal`. |
 | `message` | Required. 1–5,000 characters after trimming. |
-| `received_at` | Optional. An ISO-8601 date and time with a UTC offset, such as `2026-12-12T09:30:00Z`. When absent or null, it defaults to the arrival time. |
+| `received_at` | Optional. ISO-8601 extended format with a UTC offset: `YYYY-MM-DDTHH:MM`, then optional seconds and fraction, then `Z` or `±HH:MM`, such as `2026-12-12T09:30:00Z`. A time without an offset is rejected, because it cannot be converted to UTC. When the field is absent or null, it defaults to the arrival time. |
 
 Other fields are ignored.
 

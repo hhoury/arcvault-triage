@@ -11,7 +11,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { randomBytes, randomInt } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,6 +24,8 @@ const RECORDS_DIR = join(ROOT, 'records');
 const WORKFLOW_FILE = 'workflows/arcvault-triage.json';
 const WORKFLOW_FILE_IN_CONTAINER = '/tmp/arcvault-triage.json';
 
+// The port is published on IPv4 loopback only, and `localhost` can resolve to IPv6 (::1) first,
+// so this script calls 127.0.0.1. People open the editor at localhost, which browsers resolve to either.
 const N8N_URL = 'http://127.0.0.1:5678';
 const EDITOR_URL = 'http://localhost:5678';
 const PLACEHOLDER_OWNER_EMAIL = 'owner@arcvault.example';
@@ -70,6 +72,7 @@ function prepareEnvFile() {
     writeFileSync(ENV_FILE, readFileSync(ENV_EXAMPLE_FILE, 'utf8'));
     console.log('Created .env from .env.example.');
   }
+  chmodSync(ENV_FILE, 0o600); // .env holds secrets: readable by its owner only (Windows ignores this).
   const text = readFileSync(ENV_FILE, 'utf8');
   const env = parseEnv(text);
 
@@ -164,12 +167,12 @@ async function waitForReadiness() {
 }
 
 async function ensureOwner(env) {
-  const settings = await n8nRequest('GET', '/rest/settings');
+  const settings = await n8nData('GET', '/rest/settings');
   if (settings.userManagement?.showSetupOnFirstLoad !== true) {
     console.log('  An owner already exists; keeping it.');
     return;
   }
-  await n8nRequest('POST', '/rest/owner/setup', {
+  await n8nData('POST', '/rest/owner/setup', {
     body: {
       email: env.N8N_OWNER_EMAIL,
       firstName: 'ArcVault',
@@ -181,19 +184,18 @@ async function ensureOwner(env) {
 }
 
 async function logIn(env) {
-  const response = await fetch(`${N8N_URL}/rest/login`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ emailOrLdapLoginId: env.N8N_OWNER_EMAIL, password: env.N8N_OWNER_PASSWORD }),
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (response.status === 401) {
+  let response;
+  try {
+    response = await callN8n('POST', '/rest/login', {
+      body: { emailOrLdapLoginId: env.N8N_OWNER_EMAIL, password: env.N8N_OWNER_PASSWORD },
+    });
+  } catch (error) {
+    if (error.status !== 401) throw error;
     throw new Error(
       `n8n already has an owner, and the login in .env (${env.N8N_OWNER_EMAIL}) does not match it. ` +
         'Restore the .env that created this n8n data, or delete the .n8n folder and re-run setup to start fresh.',
     );
   }
-  if (!response.ok) throw new Error(`POST /rest/login returned ${response.status}: ${await response.text()}`);
   const authCookie = response.headers
     .getSetCookie()
     .map((cookie) => cookie.split(';')[0])
@@ -213,10 +215,10 @@ function importWorkflow() {
 // n8n applies a CLI publish on its next poll (every 15 seconds by default). Until then it may
 // still serve the previous version, so wait for the version this import created to go live.
 async function waitForPublication(workflowId, sessionCookie) {
-  const { versionId } = await n8nRequest('GET', `/rest/workflows/${workflowId}`, { cookie: sessionCookie });
+  const { versionId } = await n8nData('GET', `/rest/workflows/${workflowId}`, { cookie: sessionCookie });
   let lastStatus;
   const published = await waitFor(async () => {
-    lastStatus = await n8nRequest('GET', `/rest/workflows/${workflowId}/publication-status`, {
+    lastStatus = await n8nData('GET', `/rest/workflows/${workflowId}/publication-status`, {
       cookie: sessionCookie,
     });
     return (
@@ -234,7 +236,8 @@ async function waitForPublication(workflowId, sessionCookie) {
   }
 }
 
-async function n8nRequest(method, path, { body, cookie } = {}) {
+// Calls n8n's REST API. Throws on an error status, with the status on the error.
+async function callN8n(method, path, { body, cookie } = {}) {
   const headers = {};
   if (body) headers['content-type'] = 'application/json';
   if (cookie) headers.cookie = cookie;
@@ -244,16 +247,25 @@ async function n8nRequest(method, path, { body, cookie } = {}) {
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(30_000),
   });
-  const text = await response.text();
-  if (!response.ok) throw new Error(`${method} ${path} returned ${response.status}: ${text.slice(0, 500)}`);
-  return JSON.parse(text).data;
+  if (!response.ok) {
+    const error = new Error(`${method} ${path} returned ${response.status}: ${(await response.text()).slice(0, 500)}`);
+    error.status = response.status;
+    throw error;
+  }
+  return response;
 }
 
-async function waitFor(check, timeoutMs, intervalMs = 2_000) {
+// n8n's REST API wraps every response body in { data }.
+async function n8nData(method, path, options) {
+  const response = await callN8n(method, path, options);
+  return (await response.json()).data;
+}
+
+async function waitFor(check, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     if (await check()) return true;
     if (Date.now() >= deadline) return false;
-    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
 }

@@ -3,13 +3,12 @@
 // Exits non-zero when any check fails.
 //
 // Usage: node scripts/replay.mjs
-// ARCVAULT_WEBHOOK_URL overrides the webhook address.
 
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const WEBHOOK_URL = process.env.ARCVAULT_WEBHOOK_URL ?? 'http://127.0.0.1:5678/webhook/arcvault/requests';
+const WEBHOOK_URL = 'http://127.0.0.1:5678/webhook/arcvault/requests';
 const RECORDS_DIR = fileURLToPath(new URL('../records/', import.meta.url));
 
 // Each payload breaks the Request contract in exactly the fields listed.
@@ -56,16 +55,15 @@ const INVALID_PAYLOADS = [
 ];
 
 try {
-  const results = [];
+  let failedChecks = 0;
   console.log('Invalid payloads: each must get a 400 naming exactly its invalid fields, and leave no file.');
   for (const payload of INVALID_PAYLOADS) {
     const failures = await checkInvalidPayload(payload);
+    if (failures.length > 0) failedChecks += 1;
     console.log(failures.length === 0 ? `  PASS  ${payload.name}` : `  FAIL  ${payload.name}: ${failures.join('; ')}`);
-    results.push(failures.length === 0);
   }
-  const passed = results.filter(Boolean).length;
-  console.log(`\n${passed} of ${results.length} checks passed.`);
-  process.exitCode = passed === results.length ? 0 : 1;
+  console.log(`\n${INVALID_PAYLOADS.length - failedChecks} of ${INVALID_PAYLOADS.length} checks passed.`);
+  process.exitCode = failedChecks > 0 ? 1 : 0;
 } catch (error) {
   console.error(`\nReplay stopped: ${error.message}`);
   process.exitCode = 1;
