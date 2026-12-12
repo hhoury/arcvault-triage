@@ -91,7 +91,7 @@ Other fields are ignored.
 }
 ```
 
-The enrichment holds only what the message states; an absent fact is `null` or an empty list. Identifiers are typed `account`, `invoice`, `error_code` or `other`, and quoted exactly as written. Urgency is `none`, `soon` or `now`, with the Customer's words as evidence, and so is a suspected security concern. Code, not the model, computes `disputed_amount`: the charged figure minus the agreed figure when that is positive, the charged figure when it is the only one given, and otherwise `null`. Amounts are compared at face value, whatever the currency. `secondary_intents` lists the other Categories the message contains, never the winning one, most serious first.
+The enrichment holds only what the message states; an absent fact is `null` or an empty list. Identifiers are typed `account`, `invoice`, `error_code` or `other`, and quoted exactly as written. Urgency is `none`, `soon` or `now`. Both Urgency and a suspected security concern carry the Customer's own words as evidence. The billing figures are filled in only when the Customer disputes a charge. Code, not the model, computes `disputed_amount`: the charged figure minus the agreed figure when that is positive, the charged figure when it is the only one given, and otherwise `null`. Amounts are compared at face value, whatever the currency. `secondary_intents` lists the other Categories the message contains, never the winning one, most serious first.
 
 Confidence below 0.70 adds the Escalation Reason `low_confidence` and sends the record to `Escalation`. The record keeps its `proposed_queue`. When every Vote is Unclear, `category` and `proposed_queue` are `null` and Confidence is 0.
 

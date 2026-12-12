@@ -183,7 +183,7 @@ function extraction(overrides = {}) {
     urgency: { evidence: [], level: 'none' },
     billing: { charged: null, agreed: null, currency: null },
     security_concern: { evidence: [], suspected: false },
-    intents: [],
+    categories: [],
     ...overrides,
   };
 }
@@ -223,7 +223,7 @@ describe('Disputed Amount', () => {
 describe('Secondary Intents', () => {
   test('are the other Categories the Request contains, never the winning Category', () => {
     const enrichment = buildEnrichment(
-      extraction({ intents: ['Incident/Outage', 'Billing Issue'] }),
+      extraction({ categories: ['Incident/Outage', 'Billing Issue'] }),
       'Incident/Outage',
       CONFIG,
     );
@@ -232,7 +232,7 @@ describe('Secondary Intents', () => {
 
   test('are listed once each, most serious first', () => {
     const enrichment = buildEnrichment(
-      extraction({ intents: ['Feature Request', 'Billing Issue', 'Feature Request', 'Bug Report'] }),
+      extraction({ categories: ['Feature Request', 'Billing Issue', 'Feature Request', 'Bug Report'] }),
       'Technical Question',
       CONFIG,
     );
@@ -240,7 +240,7 @@ describe('Secondary Intents', () => {
   });
 
   test('are every Category the Request contains when there is no winning Category', () => {
-    const enrichment = buildEnrichment(extraction({ intents: ['Billing Issue'] }), null, CONFIG);
+    const enrichment = buildEnrichment(extraction({ categories: ['Billing Issue'] }), null, CONFIG);
     assert.deepEqual(enrichment.secondary_intents, ['Billing Issue']);
   });
 });
@@ -255,7 +255,7 @@ describe('Enrichment', () => {
         urgency: { evidence: ['before Monday'], level: 'soon' },
         billing: { charged: 1500, agreed: 1000, currency: '€' },
         security_concern: { evidence: [], suspected: false },
-        intents: ['Billing Issue', 'Feature Request'],
+        categories: ['Billing Issue', 'Feature Request'],
       }),
       'Billing Issue',
       CONFIG,
