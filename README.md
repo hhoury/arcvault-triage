@@ -2,7 +2,7 @@
 
 An n8n workflow that receives customer Requests from ArcVault's three Channels (Email, Web Form and Support Portal) at one webhook. `GLOSSARY.md` defines the domain terms, and `docs/adr/` records the design decisions.
 
-The webhook enforces the Request contract below. Five independent Votes then classify each valid Request (ADR 0002), and one Enrich call extracts the facts its receiving team acts on. Deterministic rules compute the Disputed Amount, check every Escalation Reason, and route the Request to its Queue or to the Escalation Queue. A last Summarize call then writes the Summary for whoever receives the record. The Triage Record is saved in that Queue's folder and returned.
+The webhook enforces the Request contract below. Five independent Votes then classify each valid Request (ADR 0002), and one Enrich call extracts the facts its receiving team acts on. Deterministic rules compute the Disputed Amount, check every Escalation Reason, and route the Request to its Queue or to the Escalation Queue. A last Summarize call then writes the Summary for whoever receives the record. The Triage Record is saved in that Queue's folder and returned. A model call that keeps failing does not lose the Request: it still yields a Triage Record, escalated with a processing failure (see [When a model call fails](#when-a-model-call-fails)).
 
 ## Run it
 
@@ -85,7 +85,7 @@ Other fields are ignored.
   "summary": "The Customer's dashboard has not loaded since this morning, and only they report it. Reproduce the dashboard load for their account and check this morning's errors.",
   "processed_at": "2026-12-12T09:30:05.480Z",
   "model": "openai/gpt-oss-120b",
-  "workflow_version": "0.5.0"
+  "workflow_version": "0.6.0"
 }
 ```
 
@@ -100,10 +100,23 @@ Each Escalation Reason is checked on its own. Every one that applies is listed i
 | `outage_phrase` | the message contains an outage phrase: outage, down for all users, down for everyone, service is down, site is down or system is down. Matching ignores case and line breaks, counts only whole words, and includes plurals ("outages", "systems are down"). | each phrase, as the message wrote it |
 | `disputed_amount_over_limit` | the Disputed Amount is over 500; exactly 500 is not | the Disputed Amount and both billing figures |
 | `security_concern` | the enrichment marks a suspected security concern | the Customer's words that raised it |
+| `processing_failure` | a model call still failed after its retries | each failing step (Vote, Enrich or Summarize) and its error |
 
 Any reason sends the record to `Escalation`, and it keeps its `proposed_queue` so a reviewer can forward it in one step. When every Vote is Unclear, `category` and `proposed_queue` are `null` and Confidence is 0. The Confidence threshold, the Disputed Amount limit and the outage phrases are set in the workflow's Config node.
 
 The `summary` is written after routing by one call that is given only the Triage Record and told to use only its facts. The model writes one sentence on what is wrong, with the key Identifiers, and one on a suggested next step; code joins them. An escalated record's Summary opens with a third sentence on why a human is needed. If the model leaves that sentence out, code writes one that names the Escalation Reasons in plain words. The Summary's temperature is set in the Config node.
+
+### When a model call fails
+
+Every model call (each Vote, Enrich and Summarize) has a 60-second timeout and 3 attempts, 5 seconds apart. The Votes run one after another, so each Vote is retried on its own: n8n retries a node only when its first item fails, and then re-sends every item. An answer that is not JSON, such as one cut short, also counts as a failure, but it is not retried.
+
+A call that still fails does not stop Triage. The webhook answers 200 with a Triage Record that:
+- keeps everything computed so far. A failed Vote leaves `category`, `priority`, `confidence` and `rationale` `null`, and `votes` counts only the Votes that came back. A failed Vote never counts as Unclear. A failed Enrich call leaves every `enrichment` field `null`, so the Disputed Amount and security checks are skipped.
+- lists `processing_failure`, alongside any other reason that still applied, with a detail such as `1 of 5 Votes failed: HTTP 500 Internal Server Error.`
+- has a fixed Summary asking for manual triage. Summarize is not called after an earlier failure.
+- lands in `Escalation`, keeping its `proposed_queue` when there is one.
+
+In the worst case, every call times out on all 3 attempts. A Request then takes about 3 minutes per call, which is longer than most callers wait. Production would acknowledge first and run Triage from a durable queue; that is out of scope for this version.
 
 **400** lists every invalid field:
 
@@ -118,6 +131,8 @@ The `summary` is written after routing by one call that is given only the Triage
 ```
 
 A body that is not valid JSON gets n8n's own 422 before the workflow runs.
+
+**500** only when the Triage Record could not be saved, so the Channel retries. n8n answers `{"message":"Error in workflow"}`.
 
 ## Repository layout
 

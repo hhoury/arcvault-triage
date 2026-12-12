@@ -93,7 +93,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "// Every setting that changes Triage behavior. A policy change is an edit here.\n\n// ===== Config =====\nconst CONFIG = {\n  workflow_version: '0.5.0',\n  model: 'openai/gpt-oss-120b',\n  vote_count: 5,\n  reasoning_effort: 'low',\n  // Votes vary on purpose (ADR 0002). Enrich extracts facts, so it does not vary; the Summary is prose, so a little.\n  temperatures: { vote: 0.7, enrich: 0, summary: 0.2 },\n  // Below this share of Votes for the winning Category, the record is escalated.\n  confidence_threshold: 0.7,\n  // A Disputed Amount over this, at face value whatever the currency, is escalated. Exactly the limit is not.\n  disputed_amount_limit: 500,\n  // A message containing any of these is escalated, whatever its Category, so a classifier miss cannot bury an Incident/Outage.\n  outage_phrases: ['outage', 'down for all users', 'down for everyone', 'service is down', 'site is down', 'system is down'],\n  // Most serious first: a mixed Request takes the most serious Category, and ties go to the more serious one.\n  category_order: ['Incident/Outage', 'Bug Report', 'Billing Issue', 'Technical Question', 'Feature Request'],\n  category_queues: {\n    'Incident/Outage': 'Engineering',\n    'Bug Report': 'Engineering',\n    'Billing Issue': 'Billing',\n    'Technical Question': 'Support',\n    'Feature Request': 'Product',\n  },\n  escalation_queue: 'Escalation',\n};\n// ===== end of Config =====\n\nreturn [{ json: CONFIG }];\n"
+        "jsCode": "// Every setting that changes Triage behavior. A policy change is an edit here.\n\n// ===== Config =====\nconst CONFIG = {\n  workflow_version: '0.6.0',\n  model: 'openai/gpt-oss-120b',\n  vote_count: 5,\n  reasoning_effort: 'low',\n  // Votes vary on purpose (ADR 0002). Enrich extracts facts, so it does not vary; the Summary is prose, so a little.\n  temperatures: { vote: 0.7, enrich: 0, summary: 0.2 },\n  // Below this share of Votes for the winning Category, the record is escalated.\n  confidence_threshold: 0.7,\n  // A Disputed Amount over this, at face value whatever the currency, is escalated. Exactly the limit is not.\n  disputed_amount_limit: 500,\n  // A message containing any of these is escalated, whatever its Category, so a classifier miss cannot bury an Incident/Outage.\n  outage_phrases: ['outage', 'down for all users', 'down for everyone', 'service is down', 'site is down', 'system is down'],\n  // Most serious first: a mixed Request takes the most serious Category, and ties go to the more serious one.\n  category_order: ['Incident/Outage', 'Bug Report', 'Billing Issue', 'Technical Question', 'Feature Request'],\n  category_queues: {\n    'Incident/Outage': 'Engineering',\n    'Bug Report': 'Engineering',\n    'Billing Issue': 'Billing',\n    'Technical Question': 'Support',\n    'Feature Request': 'Product',\n  },\n  escalation_queue: 'Escalation',\n};\n// ===== end of Config =====\n\nreturn [{ json: CONFIG }];\n"
       }
     },
     {
@@ -119,7 +119,7 @@
         -100
       ],
       "parameters": {
-        "jsCode": "// Builds one Groq chat-completions body per Vote. The \"Classify (Vote)\" node sends each as its own call,\r\n// because Groq returns one completion per call.\r\n\r\nconst config = $('Config').first().json;\r\nconst { classify } = $('Prompts').first().json;\r\nconst { request } = $('Validate Request').first().json;\r\n\r\nconst body = {\r\n  model: config.model,\r\n  temperature: config.temperatures.vote,\r\n  reasoning_effort: config.reasoning_effort,\r\n  response_format: {\r\n    type: 'json_schema',\r\n    json_schema: { name: 'vote', strict: true, schema: classify.schema },\r\n  },\r\n  messages: [\r\n    { role: 'system', content: classify.system },\r\n    { role: 'user', content: `<request>\\n${request.message}\\n</request>` },\r\n  ],\r\n};\r\n\r\nreturn Array.from({ length: config.vote_count }, () => ({ json: { body } }));\r\n"
+        "jsCode": "// Builds one Groq chat-completions body per Vote, because Groq returns one completion per call. \"Loop Over Votes\"\r\n// passes them to \"Classify (Vote)\" one at a time, so each Vote gets its own retries.\r\n\r\nconst config = $('Config').first().json;\r\nconst { classify } = $('Prompts').first().json;\r\nconst { request } = $('Validate Request').first().json;\r\n\r\nconst body = {\r\n  model: config.model,\r\n  temperature: config.temperatures.vote,\r\n  reasoning_effort: config.reasoning_effort,\r\n  response_format: {\r\n    type: 'json_schema',\r\n    json_schema: { name: 'vote', strict: true, schema: classify.schema },\r\n  },\r\n  messages: [\r\n    { role: 'system', content: classify.system },\r\n    { role: 'user', content: `<request>\\n${request.message}\\n</request>` },\r\n  ],\r\n};\r\n\r\nreturn Array.from({ length: config.vote_count }, () => ({ json: { body } }));\r\n"
       }
     },
     {
@@ -128,8 +128,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1320,
-        -100
+        1540,
+        -240
       ],
       "credentials": {
         "httpHeaderAuth": {
@@ -147,7 +147,11 @@
         "options": {
           "timeout": 60000
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
     },
     {
       "id": "6f2ee7e3-ce0f-4ed2-874a-641f9bbd3a10",
@@ -187,7 +191,11 @@
         "options": {
           "timeout": 60000
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
     },
     {
       "id": "a72e53a8-1a82-45c1-84f9-9462040e8a08",
@@ -195,7 +203,7 @@
       "type": "n8n-nodes-base.merge",
       "typeVersion": 3.3,
       "position": [
-        1540,
+        1760,
         0
       ],
       "parameters": {
@@ -209,11 +217,11 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1760,
-        -100
+        1980,
+        0
       ],
       "parameters": {
-        "jsCode": "// Tallies the Votes, completes the enrichment and routes the Request, then assembles the Triage Record.\n// Output: the Triage Record up to its routing. \"Finish Triage Record\" adds the Summary and the processing details.\n\n// ===== Decision rules: pure functions, no n8n globals =====\n\nconst UNCLEAR = 'Unclear';\nconst PRIORITIES = ['High', 'Medium', 'Low']; // Highest first, so a tie goes to the higher Priority.\n\n// Returns the value with the most occurrences in `values`; a tie goes to the one earliest in `order`.\nfunction mostCommon(values, order) {\n  return order.reduce((best, candidate) => {\n    const count = values.filter((value) => value === candidate).length;\n    return count > 0 && (best === null || count > best.count) ? { value: candidate, count } : best;\n  }, null)?.value ?? null;\n}\n\n// Tallies the Votes into the classification (ADR 0002). Confidence is the share of all Votes, Unclear\n// included, that chose the winning Category. When every Vote is Unclear there is no Category, and\n// Priority and the rationale come from all the Votes instead of the winning Category's.\nfunction tallyVotes(votes, config) {\n  const counts = Object.fromEntries([...config.category_order, UNCLEAR].map((category) => [category, 0]));\n  for (const vote of votes) counts[vote.category] += 1;\n  const category = mostCommon(\n    votes.map((vote) => vote.category),\n    config.category_order,\n  );\n  const deciding = category === null ? votes : votes.filter((vote) => vote.category === category);\n  return {\n    category,\n    priority: mostCommon(\n      deciding.map((vote) => vote.priority),\n      PRIORITIES,\n    ),\n    confidence: category === null ? 0 : counts[category] / votes.length,\n    votes: counts,\n    rationale: deciding[0].rationale,\n  };\n}\n\n// Returns each outage phrase found in the message, as the message wrote it but with single spaces. Phrases\n// match whole words in any case, across any whitespace (an email may wrap a line inside one), and in the\n// plural: each word may take an \"s\" and \"is\" may be \"are\" (\"outages\", \"systems are down\"). A phrase inside a\n// longer word does not match (\"site is downloading\").\nfunction findOutagePhrases(message, outagePhrases) {\n  return outagePhrases.flatMap((phrase) => {\n    const words = phrase\n      .split(/\\s+/)\n      .map((word) => (word === 'is' ? '(?:is|are)' : `${word.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}s?`));\n    const match = message.match(new RegExp(`\\\\b${words.join('\\\\s+')}\\\\b`, 'i'));\n    return match === null ? [] : [match[0].replace(/\\s+/g, ' ')];\n  });\n}\n\n// Writes an amount the way a reviewer reads it, with the currency as the message wrote it: a code of letters\n// after the number (3,600 EUR), anything else before it ($3,600, US$3,600). Amounts with cents show both\n// digits ($540.50).\nfunction formatAmount(amount, currency) {\n  const decimals = Number.isInteger(amount) ? 0 : 2;\n  const number = amount.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: 2 });\n  if (currency === null) return number;\n  return /^[a-z]+$/i.test(currency) ? `${number} ${currency}` : `${currency}${number}`;\n}\n\n// Picks the Queue for a classified Request. Each Escalation Reason is checked on its own, and every one\n// that applies is recorded with a detail a reviewer can read without opening the message. Any of them\n// sends the record to the Escalation Queue, and it keeps its Proposed Queue so a reviewer can forward it\n// in one step.\nfunction decideRouting({ classification, enrichment, message }, config) {\n  const { category, confidence, votes } = classification;\n  const proposedQueue = category === null ? null : config.category_queues[category];\n  const reasons = [];\n  if (confidence < config.confidence_threshold) {\n    const total = Object.values(votes).reduce((sum, count) => sum + count, 0);\n    reasons.push({\n      code: 'low_confidence',\n      detail:\n        category === null\n          ? `Every Vote was Unclear (${total} of ${total}), so there is no Category.`\n          : `Confidence ${confidence.toFixed(2)} is below the ${config.confidence_threshold.toFixed(2)} threshold: ` +\n            `${votes[category]} of ${total} Votes chose ${category}.`,\n    });\n  }\n  if (category === 'Incident/Outage') {\n    reasons.push({\n      code: 'incident_category',\n      detail: 'Classified as Incident/Outage, so an on-call engineer should see it now.',\n    });\n  }\n  const phrases = findOutagePhrases(message, config.outage_phrases);\n  if (phrases.length > 0) {\n    const quoted = phrases.map((phrase) => `\"${phrase}\"`);\n    const list = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}`;\n    reasons.push({\n      code: 'outage_phrase',\n      detail: `The message contains the outage ${phrases.length === 1 ? 'phrase' : 'phrases'} ${list}.`,\n    });\n  }\n  const { charged, agreed, currency, disputed_amount } = enrichment.billing;\n  if (disputed_amount !== null && disputed_amount > config.disputed_amount_limit) {\n    reasons.push({\n      code: 'disputed_amount_over_limit',\n      detail:\n        `Disputed Amount ${formatAmount(disputed_amount, currency)} is over the ${config.disputed_amount_limit} limit: ` +\n        `charged ${formatAmount(charged, currency)}, ` +\n        (agreed === null ? 'with no agreed amount stated.' : `agreed ${formatAmount(agreed, currency)}.`),\n    });\n  }\n  if (enrichment.security_concern.suspected) {\n    const { evidence } = enrichment.security_concern;\n    reasons.push({\n      code: 'security_concern',\n      // The prompt asks for evidence whenever a concern is suspected, but the schema cannot require it.\n      detail:\n        evidence.length === 0\n          ? 'Suspected security concern, with no evidence quoted: read the message.'\n          : `Suspected security concern: ${evidence.map((quote) => `\"${quote}\"`).join('; ')}.`,\n    });\n  }\n  const escalated = reasons.length > 0;\n  return {\n    proposed_queue: proposedQueue,\n    queue: escalated ? config.escalation_queue : proposedQueue,\n    escalated,\n    escalation_reasons: reasons,\n  };\n}\n\n// The money the Customer says they were wrongly charged: charged minus agreed when that is positive, or the\n// charged figure when it is the only one given; otherwise null. Amounts are compared at face value, whatever\n// the currency.\nfunction disputedAmount({ charged, agreed }) {\n  if (charged === null) return null;\n  if (agreed === null) return charged;\n  // Rounded to the cent: binary floating point makes 1240.1 - 980.05 come out as 260.04999999999995.\n  const difference = Math.round((charged - agreed) * 100) / 100;\n  return difference > 0 ? difference : null;\n}\n\n// Turns the Enrich answer into the Triage Record's enrichment. The model only extracts; code does the\n// arithmetic. Enrich lists every Category the Request contains without knowing which one the Votes chose,\n// so the Secondary Intents are those Categories minus the winning one, listed once each, most serious first.\nfunction buildEnrichment(extraction, category, config) {\n  const { core_issue, affected_area, identifiers, urgency, billing, security_concern, categories } = extraction;\n  return {\n    core_issue,\n    affected_area,\n    identifiers,\n    // Enrich gives the evidence before the verdict, so the quotes come first; the record leads with the verdict.\n    urgency: { level: urgency.level, evidence: urgency.evidence },\n    billing: {\n      charged: billing.charged,\n      agreed: billing.agreed,\n      currency: billing.currency,\n      disputed_amount: disputedAmount(billing),\n    },\n    security_concern: { suspected: security_concern.suspected, evidence: security_concern.evidence },\n    secondary_intents: config.category_order.filter((other) => other !== category && categories.includes(other)),\n  };\n}\n\n// ===== end of Decision rules =====\n\nconst config = $('Config').first().json;\nconst { request } = $('Validate Request').first().json;\n// Strict JSON-schema output guarantees each answer matches its schema in the Prompts node.\nconst parseCompletion = (item) => JSON.parse(item.json.choices[0].message.content);\nconst votes = $('Classify (Vote)').all().map(parseCompletion);\nconst extraction = parseCompletion($('Enrich').first());\n\nconst classification = tallyVotes(votes, config);\nconst enrichment = buildEnrichment(extraction, classification.category, config);\n// The request fields come first, in the spec's order.\nconst record = {\n  request_id: request.request_id,\n  channel: request.channel,\n  received_at: request.received_at,\n  message: request.message,\n  classification,\n  enrichment,\n  routing: decideRouting({ classification, enrichment, message: request.message }, config),\n};\nreturn [{ json: record }];\n"
+        "jsCode": "// Tallies the Votes, completes the enrichment and routes the Request, then assembles the Triage Record.\n// Output: the Triage Record up to its routing. \"Finish Triage Record\" adds the Summary and the processing details.\n\n// ===== Decision rules: pure functions, no n8n globals =====\n\nconst UNCLEAR = 'Unclear';\nconst PRIORITIES = ['High', 'Medium', 'Low']; // Highest first, so a tie goes to the higher Priority.\n\n// Returns the value with the most occurrences in `values`; a tie goes to the one earliest in `order`.\nfunction mostCommon(values, order) {\n  return order.reduce((best, candidate) => {\n    const count = values.filter((value) => value === candidate).length;\n    return count > 0 && (best === null || count > best.count) ? { value: candidate, count } : best;\n  }, null)?.value ?? null;\n}\n\n// Tallies the Votes into the classification (ADR 0002). Confidence is the share of all Votes, Unclear\n// included, that chose the winning Category. When every Vote is Unclear there is no Category, and\n// Priority and the rationale come from all the Votes instead of the winning Category's.\nfunction tallyVotes(votes, config) {\n  const counts = countVotes(votes, config);\n  const category = mostCommon(\n    votes.map((vote) => vote.category),\n    config.category_order,\n  );\n  const deciding = category === null ? votes : votes.filter((vote) => vote.category === category);\n  return {\n    category,\n    priority: mostCommon(\n      deciding.map((vote) => vote.priority),\n      PRIORITIES,\n    ),\n    confidence: category === null ? 0 : counts[category] / votes.length,\n    votes: counts,\n    rationale: deciding[0].rationale,\n  };\n}\n\n// The number of Votes for each Category, plus Unclear.\nfunction countVotes(votes, config) {\n  const counts = Object.fromEntries([...config.category_order, UNCLEAR].map((category) => [category, 0]));\n  for (const vote of votes) counts[vote.category] += 1;\n  return counts;\n}\n\n// The classification when a Vote failed. Confidence is a share of all the Votes, so it cannot be computed\n// without the failed ones, and counting them as Unclear would claim the Request is vague. Only the Votes\n// that came back are counted.\nfunction unfinishedClassification(answeredVotes, config) {\n  return { category: null, priority: null, confidence: null, votes: countVotes(answeredVotes, config), rationale: null };\n}\n\n// Reads a model call's response as the HTTP Request node passes it on. A call that still failed after its\n// retries arrives as an `error`. Strict JSON-schema output makes every complete answer match its schema in the\n// Prompts node, but an answer cut short (by its token limit) is not JSON at all.\nfunction readCompletion(response) {\n  if (response.error !== undefined) return { error: describeError(response.error) };\n  try {\n    return { answer: JSON.parse(response.choices[0].message.content) };\n  } catch {\n    return { error: 'the answer is not valid JSON' };\n  }\n}\n\n// The HTTP status and the API's own message, without a final full stop: what a reviewer needs from the error,\n// which also carries a stack trace. n8n quotes the API's response body in the message:\n// 404 - \"{\\\"error\\\":{\\\"message\\\":\\\"The model `x` does not exist.\\\"}}\" becomes HTTP 404 The model `x` does not exist\n// An error with no response, such as a timeout, has no status; one raised while building the request is a string.\nfunction describeError(error) {\n  if (typeof error === 'string') return error.replace(/\\.$/, '');\n  const quotedBody = error.message.match(/^\\d{3} - (\".*\")$/s);\n  let message = error.message;\n  if (quotedBody !== null) {\n    try {\n      message = JSON.parse(JSON.parse(quotedBody[1])).error.message;\n    } catch {\n      // Not a JSON error body: keep n8n's message.\n    }\n  }\n  return (error.status === undefined ? message : `HTTP ${error.status} ${message}`).replace(/\\.$/, '');\n}\n\n// Returns each outage phrase found in the message, as the message wrote it but with single spaces. Phrases\n// match whole words in any case, across any whitespace (an email may wrap a line inside one), and in the\n// plural: each word may take an \"s\" and \"is\" may be \"are\" (\"outages\", \"systems are down\"). A phrase inside a\n// longer word does not match (\"site is downloading\").\nfunction findOutagePhrases(message, outagePhrases) {\n  return outagePhrases.flatMap((phrase) => {\n    const words = phrase\n      .split(/\\s+/)\n      .map((word) => (word === 'is' ? '(?:is|are)' : `${word.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}s?`));\n    const match = message.match(new RegExp(`\\\\b${words.join('\\\\s+')}\\\\b`, 'i'));\n    return match === null ? [] : [match[0].replace(/\\s+/g, ' ')];\n  });\n}\n\n// Writes an amount the way a reviewer reads it, with the currency as the message wrote it: a code of letters\n// after the number (3,600 EUR), anything else before it ($3,600, US$3,600). Amounts with cents show both\n// digits ($540.50).\nfunction formatAmount(amount, currency) {\n  const decimals = Number.isInteger(amount) ? 0 : 2;\n  const number = amount.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: 2 });\n  if (currency === null) return number;\n  return /^[a-z]+$/i.test(currency) ? `${number} ${currency}` : `${currency}${number}`;\n}\n\n// Picks the Queue for a classified Request. Each Escalation Reason is checked on its own, and every one\n// that applies is recorded with a detail a reviewer can read without opening the message. Any of them\n// sends the record to the Escalation Queue, and it keeps its Proposed Queue so a reviewer can forward it\n// in one step.\nfunction decideRouting({ classification, enrichment, message, failures = [] }, config) {\n  const { category, confidence, votes } = classification;\n  const proposedQueue = category === null ? null : config.category_queues[category];\n  const reasons = [];\n  if (confidence !== null && confidence < config.confidence_threshold) {\n    const total = Object.values(votes).reduce((sum, count) => sum + count, 0);\n    reasons.push({\n      code: 'low_confidence',\n      detail:\n        category === null\n          ? `Every Vote was Unclear (${total} of ${total}), so there is no Category.`\n          : `Confidence ${confidence.toFixed(2)} is below the ${config.confidence_threshold.toFixed(2)} threshold: ` +\n            `${votes[category]} of ${total} Votes chose ${category}.`,\n    });\n  }\n  if (category === 'Incident/Outage') {\n    reasons.push({\n      code: 'incident_category',\n      detail: 'Classified as Incident/Outage, so an on-call engineer should see it now.',\n    });\n  }\n  const phrases = findOutagePhrases(message, config.outage_phrases);\n  if (phrases.length > 0) {\n    const quoted = phrases.map((phrase) => `\"${phrase}\"`);\n    const list = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}`;\n    reasons.push({\n      code: 'outage_phrase',\n      detail: `The message contains the outage ${phrases.length === 1 ? 'phrase' : 'phrases'} ${list}.`,\n    });\n  }\n  // A failed Enrich call leaves billing and security_concern null, so neither reason can be checked.\n  const { charged, agreed, currency, disputed_amount } = enrichment.billing ?? { disputed_amount: null };\n  if (disputed_amount !== null && disputed_amount > config.disputed_amount_limit) {\n    reasons.push({\n      code: 'disputed_amount_over_limit',\n      detail:\n        `Disputed Amount ${formatAmount(disputed_amount, currency)} is over the ${config.disputed_amount_limit} limit: ` +\n        `charged ${formatAmount(charged, currency)}, ` +\n        (agreed === null ? 'with no agreed amount stated.' : `agreed ${formatAmount(agreed, currency)}.`),\n    });\n  }\n  if (enrichment.security_concern?.suspected === true) {\n    const { evidence } = enrichment.security_concern;\n    reasons.push({\n      code: 'security_concern',\n      // The prompt asks for evidence whenever a concern is suspected, but the schema cannot require it.\n      detail:\n        evidence.length === 0\n          ? 'Suspected security concern, with no evidence quoted: read the message.'\n          : `Suspected security concern: ${evidence.map((quote) => `\"${quote}\"`).join('; ')}.`,\n    });\n  }\n  if (failures.length > 0) {\n    reasons.push({ code: 'processing_failure', detail: failures.map((failure) => `${failure}.`).join(' ') });\n  }\n  const escalated = reasons.length > 0;\n  return {\n    proposed_queue: proposedQueue,\n    queue: escalated ? config.escalation_queue : proposedQueue,\n    escalated,\n    escalation_reasons: reasons,\n  };\n}\n\n// The money the Customer says they were wrongly charged: charged minus agreed when that is positive, or the\n// charged figure when it is the only one given; otherwise null. Amounts are compared at face value, whatever\n// the currency.\nfunction disputedAmount({ charged, agreed }) {\n  if (charged === null) return null;\n  if (agreed === null) return charged;\n  // Rounded to the cent: binary floating point makes 1240.1 - 980.05 come out as 260.04999999999995.\n  const difference = Math.round((charged - agreed) * 100) / 100;\n  return difference > 0 ? difference : null;\n}\n\n// Turns the Enrich answer into the Triage Record's enrichment. The model only extracts; code does the\n// arithmetic. Enrich lists every Category the Request contains without knowing which one the Votes chose,\n// so the Secondary Intents are those Categories minus the winning one, listed once each, most serious first.\nfunction buildEnrichment(extraction, category, config) {\n  const { core_issue, affected_area, identifiers, urgency, billing, security_concern, categories } = extraction;\n  return {\n    core_issue,\n    affected_area,\n    identifiers,\n    // Enrich gives the evidence before the verdict, so the quotes come first; the record leads with the verdict.\n    urgency: { level: urgency.level, evidence: urgency.evidence },\n    billing: {\n      charged: billing.charged,\n      agreed: billing.agreed,\n      currency: billing.currency,\n      disputed_amount: disputedAmount(billing),\n    },\n    security_concern: { suspected: security_concern.suspected, evidence: security_concern.evidence },\n    secondary_intents: config.category_order.filter((other) => other !== category && categories.includes(other)),\n  };\n}\n\n// The enrichment when the Enrich call failed. Null, not empty: an empty list would claim the message has none.\nconst UNFINISHED_ENRICHMENT = {\n  core_issue: null,\n  affected_area: null,\n  identifiers: null,\n  urgency: null,\n  billing: null,\n  security_concern: null,\n  secondary_intents: null,\n};\n\n// Assembles the Triage Record up to its routing from the Request and the model calls' responses: one per Vote,\n// and the Enrich call's. A call that still failed leaves what it would have computed null, and adds a\n// processing failure that names the step and the error.\nfunction decideRecord(request, responses, config) {\n  const votes = responses.votes.map(readCompletion);\n  const extraction = readCompletion(responses.enrich);\n  const failures = [];\n  const voteErrors = votes.filter((vote) => vote.error !== undefined).map((vote) => vote.error);\n  if (voteErrors.length > 0) {\n    failures.push(`${voteErrors.length} of ${votes.length} Votes failed: ${[...new Set(voteErrors)].join('; ')}`);\n  }\n  if (extraction.error !== undefined) failures.push(`Enrich failed: ${extraction.error}`);\n  const answeredVotes = votes.filter((vote) => vote.error === undefined).map((vote) => vote.answer);\n  const classification =\n    voteErrors.length === 0 ? tallyVotes(answeredVotes, config) : unfinishedClassification(answeredVotes, config);\n  const enrichment =\n    extraction.error === undefined\n      ? buildEnrichment(extraction.answer, classification.category, config)\n      : UNFINISHED_ENRICHMENT;\n  // The request fields come first, in the spec's order.\n  return {\n    request_id: request.request_id,\n    channel: request.channel,\n    received_at: request.received_at,\n    message: request.message,\n    classification,\n    enrichment,\n    routing: decideRouting({ classification, enrichment, message: request.message, failures }, config),\n  };\n}\n\n// ===== end of Decision rules =====\n\nconst config = $('Config').first().json;\nconst { request } = $('Validate Request').first().json;\n// \"Loop Over Votes\" sends one Vote per run, and its \"done\" output (0) gathers every run's response.\nconst responses = { votes: $('Loop Over Votes').all(0).map((item) => item.json), enrich: $('Enrich').first().json };\nreturn [{ json: decideRecord(request, responses, config) }];\n"
       }
     },
     {
@@ -222,8 +230,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1980,
-        -100
+        2200,
+        -200
       ],
       "parameters": {
         "jsCode": "// Builds the Groq chat-completions body for the one Summarize call. It runs after the decision, so the\n// Summary can say why a human is needed. The call sees only the Triage Record, so it can use only its facts.\n\nconst config = $('Config').first().json;\nconst { summarize } = $('Prompts').first().json;\nconst record = $('Decide Route').first().json;\n\nconst body = {\n  model: config.model,\n  temperature: config.temperatures.summary,\n  reasoning_effort: config.reasoning_effort,\n  response_format: {\n    type: 'json_schema',\n    json_schema: { name: 'summary', strict: true, schema: summarize.schema },\n  },\n  messages: [\n    { role: 'system', content: summarize.system },\n    { role: 'user', content: `<triage_record>\\n${JSON.stringify(record, null, 2)}\\n</triage_record>` },\n  ],\n};\n\nreturn [{ json: { body } }];\n"
@@ -235,8 +243,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2200,
-        -100
+        2420,
+        -200
       ],
       "credentials": {
         "httpHeaderAuth": {
@@ -254,7 +262,11 @@
         "options": {
           "timeout": 60000
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
     },
     {
       "id": "2668699a-7eba-4baf-bcb7-ee9e93376d2b",
@@ -262,11 +274,11 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2420,
+        2640,
         -100
       ],
       "parameters": {
-        "jsCode": "// Completes the Triage Record: the Summary from the Summarize answer, then when and with what it was processed.\n// Output: the finished Triage Record, which is saved in its Queue and returned to the caller.\n\n// ===== Summary rules: pure functions, no n8n globals =====\n\n// Joins the Summarize answer's sentences into the Summary. An escalated record's Summary opens with why a\n// human is needed; one that is not escalated has no such sentence, even if the model wrote one.\nfunction writeSummary(answer, routing) {\n  const opening = routing.escalated ? [whyHumanNeeded(answer, routing)] : [];\n  return [...opening, answer.what_is_wrong, answer.next_step].join(' ');\n}\n\n// Each Escalation Reason in plain words, for a missing opening sentence. A reason's own detail is a full\n// sentence, so several of them would break the Summary's 2–3 sentences.\nconst REASONS_IN_PLAIN_WORDS = {\n  low_confidence: 'the Votes did not agree on a Category',\n  incident_category: 'it is classified as Incident/Outage',\n  outage_phrase: 'the message mentions an outage',\n  disputed_amount_over_limit: 'the Disputed Amount is over the limit',\n  security_concern: 'a security concern is suspected',\n};\n\n// The prompt asks for this sentence whenever the record is escalated, but the schema cannot require it, so a\n// missing one is written from the Escalation Reasons.\nfunction whyHumanNeeded(answer, routing) {\n  if (answer.why_human_needed !== null && answer.why_human_needed.trim() !== '') return answer.why_human_needed;\n  const reasons = routing.escalation_reasons.map(({ code }) => REASONS_IN_PLAIN_WORDS[code] ?? code);\n  const list = reasons.length === 1 ? reasons[0] : `${reasons.slice(0, -1).join(', ')} and ${reasons.at(-1)}`;\n  return `A human is needed because ${list}.`;\n}\n\n// Completes the decided Triage Record with its Summary, and with the time and configuration that produced it.\nfunction finishRecord(decided, answer, config, processedAt) {\n  return {\n    ...decided,\n    summary: writeSummary(answer, decided.routing),\n    processed_at: processedAt,\n    model: config.model,\n    workflow_version: config.workflow_version,\n  };\n}\n\n// ===== end of Summary rules =====\n\nconst config = $('Config').first().json;\nconst decided = $('Decide Route').first().json;\n// Strict JSON-schema output guarantees the answer matches the Summarize schema in the Prompts node.\nconst answer = JSON.parse($('Summarize').first().json.choices[0].message.content);\nreturn [{ json: finishRecord(decided, answer, config, new Date().toISOString()) }];\n"
+        "jsCode": "// Completes the Triage Record: the Summary (a fixed one after a failure), then when and with what it was processed.\n// Output: the finished Triage Record, which is saved in its Queue and returned to the caller.\n\n// ===== Summary rules: pure functions, no n8n globals =====\n\n// Joins the Summarize answer's sentences into the Summary. An escalated record's Summary opens with why a\n// human is needed; one that is not escalated has no such sentence, even if the model wrote one.\nfunction writeSummary(answer, routing) {\n  const opening = routing.escalated ? [whyHumanNeeded(answer, routing)] : [];\n  return [...opening, answer.what_is_wrong, answer.next_step].join(' ');\n}\n\n// Each Escalation Reason in plain words, for a missing opening sentence. A reason's own detail is a full\n// sentence, so several of them would break the Summary's 2–3 sentences.\nconst REASONS_IN_PLAIN_WORDS = {\n  low_confidence: 'the Votes did not agree on a Category',\n  incident_category: 'it is classified as Incident/Outage',\n  outage_phrase: 'the message mentions an outage',\n  disputed_amount_over_limit: 'the Disputed Amount is over the limit',\n  security_concern: 'a security concern is suspected',\n};\n\n// The prompt asks for this sentence whenever the record is escalated, but the schema cannot require it, so a\n// missing one is written from the Escalation Reasons.\nfunction whyHumanNeeded(answer, routing) {\n  if (answer.why_human_needed !== null && answer.why_human_needed.trim() !== '') return answer.why_human_needed;\n  const reasons = routing.escalation_reasons.map(({ code }) => REASONS_IN_PLAIN_WORDS[code] ?? code);\n  const list = reasons.length === 1 ? reasons[0] : `${reasons.slice(0, -1).join(', ')} and ${reasons.at(-1)}`;\n  return `A human is needed because ${list}.`;\n}\n\n// The Summary when a model call failed. Fixed, because the record may lack what a written Summary would rest on.\nconst MANUAL_TRIAGE_SUMMARY =\n  'Automatic Triage could not finish, so this Request needs manual triage. ' +\n  'Read the message and the Escalation Reasons, then classify the Request and forward it to the right Queue.';\n\n// Completes the decided Triage Record with its Summary, and with the time and configuration that produced it.\n// `summarizeResponse` is null when Summarize did not run because an earlier call failed. When Summarize itself\n// failed, the record is escalated with a processing failure, keeping its Proposed Queue and any other reasons.\nfunction finishRecord(decided, summarizeResponse, config, processedAt) {\n  const summarized = summarizeResponse === null ? null : readCompletion(summarizeResponse);\n  const failed = summarized === null || summarized.error !== undefined;\n  const routing =\n    summarized?.error === undefined\n      ? decided.routing\n      : {\n          ...decided.routing,\n          queue: config.escalation_queue,\n          escalated: true,\n          escalation_reasons: [\n            ...decided.routing.escalation_reasons,\n            { code: 'processing_failure', detail: `Summarize failed: ${summarized.error}.` },\n          ],\n        };\n  return {\n    ...decided,\n    routing,\n    summary: failed ? MANUAL_TRIAGE_SUMMARY : writeSummary(summarized.answer, routing),\n    processed_at: processedAt,\n    model: config.model,\n    workflow_version: config.workflow_version,\n  };\n}\n\n// The same reading of a model call's response as in \"Decide Route\": Code nodes cannot share functions.\n// A call that still failed after its retries arrives as an `error`; an answer cut short is not JSON.\nfunction readCompletion(response) {\n  if (response.error !== undefined) return { error: describeError(response.error) };\n  try {\n    return { answer: JSON.parse(response.choices[0].message.content) };\n  } catch {\n    return { error: 'the answer is not valid JSON' };\n  }\n}\n\n// The HTTP status and the API's own message, without a final full stop. See \"Decide Route\".\nfunction describeError(error) {\n  if (typeof error === 'string') return error.replace(/\\.$/, '');\n  const quotedBody = error.message.match(/^\\d{3} - (\".*\")$/s);\n  let message = error.message;\n  if (quotedBody !== null) {\n    try {\n      message = JSON.parse(JSON.parse(quotedBody[1])).error.message;\n    } catch {\n      // Not a JSON error body: keep n8n's message.\n    }\n  }\n  return (error.status === undefined ? message : `HTTP ${error.status} ${message}`).replace(/\\.$/, '');\n}\n\n// ===== end of Summary rules =====\n\nconst config = $('Config').first().json;\nconst decided = $('Decide Route').first().json;\n// Summarize does not run when an earlier call failed: \"Processing Failed?\" sends the record straight here.\nconst summarizeResponse = $('Summarize').isExecuted ? $('Summarize').first().json : null;\nreturn [{ json: finishRecord(decided, summarizeResponse, config, new Date().toISOString()) }];\n"
       }
     },
     {
@@ -275,7 +287,7 @@
       "type": "n8n-nodes-base.convertToFile",
       "typeVersion": 1.1,
       "position": [
-        2640,
+        2860,
         -100
       ],
       "parameters": {
@@ -293,7 +305,7 @@
       "type": "n8n-nodes-base.readWriteFile",
       "typeVersion": 1,
       "position": [
-        2860,
+        3080,
         -100
       ],
       "parameters": {
@@ -309,7 +321,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.5,
       "position": [
-        3080,
+        3300,
         -100
       ],
       "parameters": {
@@ -317,6 +329,53 @@
         "responseBody": "={{ $('Finish Triage Record').first().json }}",
         "options": {}
       }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "897fb8bf-31fc-4304-8271-40e6b0f104b2",
+      "name": "Loop Over Votes",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1320,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "a0f35fe2-2ebc-467f-a99c-ec0881958931",
+              "leftValue": "={{ $json.routing.escalation_reasons.some((reason) => reason.code === 'processing_failure') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8776ebee-87fd-499c-86bd-c860bb9cd4ca",
+      "name": "Processing Failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2200,
+        0
+      ]
     }
   ],
   "connections": {
@@ -391,7 +450,7 @@
       "main": [
         [
           {
-            "node": "Classify (Vote)",
+            "node": "Loop Over Votes",
             "type": "main",
             "index": 0
           }
@@ -402,7 +461,7 @@
       "main": [
         [
           {
-            "node": "Wait for Votes and Enrich",
+            "node": "Loop Over Votes",
             "type": "main",
             "index": 0
           }
@@ -413,7 +472,7 @@
       "main": [
         [
           {
-            "node": "Build Summarize",
+            "node": "Processing Failed?",
             "type": "main",
             "index": 0
           }
@@ -502,6 +561,42 @@
         [
           {
             "node": "Convert Record to File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Votes": {
+      "main": [
+        [
+          {
+            "node": "Wait for Votes and Enrich",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classify (Vote)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processing Failed?": {
+      "main": [
+        [
+          {
+            "node": "Finish Triage Record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Summarize",
             "type": "main",
             "index": 0
           }
