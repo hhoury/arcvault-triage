@@ -24,9 +24,11 @@ Open the editor at <http://localhost:5678> and log in with `N8N_OWNER_EMAIL` and
 Then replay the test set against the live webhook:
 
 ```sh
-node scripts/replay.mjs                       # all ten test Requests
-node scripts/replay.mjs sample-01 edge-06     # a chosen subset
+node scripts/replay.mjs sample-01 sample-02 sample-03 sample-04 edge-06   # the Requests this version handles
+node scripts/replay.mjs                                                  # all ten test Requests
 ```
+
+`sample-05` and `edge-07` to `edge-10` expect Escalation Reasons that this version does not check yet, so the full run fails on them for now.
 
 The replay tool:
 1. clears the Queue folders
@@ -39,7 +41,7 @@ It exits non-zero when any check fails. Each test Request costs five model calls
 The decision rules have unit tests that make no model calls and need no running n8n. They load the rules from the workflow export:
 
 ```sh
-node --test "tests/*.test.mjs"
+node --test tests/decision-rules.test.mjs
 ```
 
 To stop n8n, run `docker compose stop`. To start over, delete the `.n8n` folder and run setup again.
@@ -57,7 +59,7 @@ To stop n8n, run `docker compose stop`. To start over, delete the `.n8n` folder 
 
 Other fields are ignored.
 
-**200** returns the Triage Record, after saving it as `records/<Queue>/<request_id>.json`. The record holds the four Request fields, with `message` trimmed and `received_at` in UTC. Re-sending a Request ID replaces its file.
+**200** returns the Triage Record, after saving it as `records/<Queue>/<request_id>.json`. The record holds the four Request fields, with `message` trimmed and `received_at` in UTC. Re-sending a Request ID replaces its file. If the re-sent Request routes to a different Queue, its earlier file stays in the old Queue's folder; the replay tool clears the folders before each run.
 
 ```json
 {

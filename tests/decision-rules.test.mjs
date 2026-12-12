@@ -2,7 +2,7 @@
 // and the policy in its "Config" node. Both load from the committed workflow export, the single
 // source of truth, so these tests make no model calls and need no running n8n.
 //
-// Usage: node --test "tests/*.test.mjs"
+// Usage: node --test tests/decision-rules.test.mjs
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
