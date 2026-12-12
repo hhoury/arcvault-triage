@@ -2,31 +2,45 @@
 
 An n8n workflow that receives customer Requests from ArcVault's three Channels (Email, Web Form and Support Portal) at one webhook. `GLOSSARY.md` defines the domain terms, and `docs/adr/` records the design decisions.
 
-The webhook currently enforces the Request contract below and returns the accepted Request. It does not classify or route Requests yet.
+The webhook enforces the Request contract below. Five independent Votes then classify each valid Request, and deterministic rules route it to its Queue (ADR 0002). The Triage Record is saved in that Queue's folder and returned. Enrichment and the Summary are not built yet, so those fields are `null`.
 
 ## Run it
 
-You need Docker (Docker Desktop on Windows or macOS) running, and Node.js 20 or later.
+You need Docker (Docker Desktop on Windows or macOS) running, Node.js 20 or later, and your own Groq API key. A free account works: create a key at <https://console.groq.com/keys>.
 
 ```sh
 node scripts/setup.mjs
 ```
 
-Setup is safe to re-run. It:
+The first run creates `.env` and stops to ask for your key: set `GROQ_API_KEY` in `.env`, then run setup again. Setup is safe to re-run. It:
 1. creates `.env` from `.env.example`, generating the n8n encryption key and an owner login (a placeholder email and a random password)
 2. starts n8n 2.50.9 with Docker Compose, on `localhost:5678` only and in UTC
 3. creates the n8n owner login, unless one exists
-4. imports the workflow from `workflows/arcvault-triage.json` and publishes it
+4. stores `GROQ_API_KEY` as the n8n Header Auth credential "Groq API key", encrypted in n8n's store. The workflow export refers to it by name only. Re-running setup after changing the key updates it.
+5. imports the workflow from `workflows/arcvault-triage.json` and publishes it
 
 Open the editor at <http://localhost:5678> and log in with `N8N_OWNER_EMAIL` and `N8N_OWNER_PASSWORD` from `.env`.
 
-Then check the webhook against the Request contract:
+Then replay the test set against the live webhook:
 
 ```sh
-node scripts/replay.mjs
+node scripts/replay.mjs                       # all ten test Requests
+node scripts/replay.mjs sample-01 edge-06     # a chosen subset
 ```
 
-The replay tool posts invalid payloads. Each must get a 400 that names exactly its invalid fields and must leave no file in `records/`. The tool exits non-zero when any check fails.
+The replay tool:
+1. clears the Queue folders
+2. posts invalid payloads: each must get a 400 that names exactly its invalid fields, and must leave no file
+3. posts the chosen test Requests about 60 seconds apart, to stay inside Groq's free-plan token budget. It asserts the Category (where the test set does), the final Queue and the folder holding the saved file, and that every expected Escalation Reason is present. Priority and Confidence are printed next to their expected values, never asserted.
+4. writes the run's Triage Records to `records/triage-records.json`
+
+It exits non-zero when any check fails. Each test Request costs five model calls.
+
+The decision rules have unit tests that make no model calls and need no running n8n. They load the rules from the workflow export:
+
+```sh
+node --test "tests/*.test.mjs"
+```
 
 To stop n8n, run `docker compose stop`. To start over, delete the `.n8n` folder and run setup again.
 
@@ -43,11 +57,31 @@ To stop n8n, run `docker compose stop`. To start over, delete the `.n8n` folder 
 
 Other fields are ignored.
 
-**200** returns the accepted Request: the four fields, with `message` trimmed and `received_at` in UTC.
+**200** returns the Triage Record, after saving it as `records/<Queue>/<request_id>.json`. The record holds the four Request fields, with `message` trimmed and `received_at` in UTC. Re-sending a Request ID replaces its file.
 
 ```json
-{ "request_id": "msg-1042", "channel": "Email", "message": "The dashboard will not load.", "received_at": "2026-12-12T09:30:00.000Z" }
+{
+  "request_id": "msg-1042",
+  "channel": "Email",
+  "message": "The dashboard will not load for me since this morning.",
+  "received_at": "2026-12-12T09:30:00.000Z",
+  "classification": {
+    "category": "Bug Report",
+    "priority": "Medium",
+    "confidence": 0.8,
+    "votes": { "Incident/Outage": 1, "Bug Report": 4, "Billing Issue": 0, "Technical Question": 0, "Feature Request": 0, "Unclear": 0 },
+    "rationale": "A single user reports that the dashboard fails to load."
+  },
+  "enrichment": null,
+  "routing": { "proposed_queue": "Engineering", "queue": "Engineering", "escalated": false, "escalation_reasons": [] },
+  "summary": null,
+  "processed_at": "2026-12-12T09:30:04.120Z",
+  "model": "openai/gpt-oss-120b",
+  "workflow_version": "0.2.0"
+}
 ```
+
+Confidence below 0.70 adds the Escalation Reason `low_confidence` and sends the record to `Escalation`. The record keeps its `proposed_queue`. When every Vote is Unclear, `category` and `proposed_queue` are `null` and Confidence is 0.
 
 **400** lists every invalid field:
 
@@ -70,7 +104,8 @@ A body that is not valid JSON gets n8n's own 422 before the workflow runs.
 | `compose.yaml` | n8n, pinned to 2.50.9 |
 | `workflows/arcvault-triage.json` | The workflow export, and the source of truth for the workflow |
 | `scripts/setup.mjs` | The setup command |
-| `scripts/replay.mjs` | The replay tool |
-| `records/` | The only folder the workflow may write to |
+| `scripts/replay.mjs` | The replay tool and its test set |
+| `tests/` | Unit tests of the decision rules |
+| `records/` | The only folder the workflow may write to: one folder per Queue, and the replay tool's combined file |
 | `.env.example` | The environment variables, without values |
 | `.env`, `.n8n/` | Secrets and n8n's data. Both are local and gitignored. |
