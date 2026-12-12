@@ -51,6 +51,9 @@ const RECORD_GROUP_FIELDS = {
   ],
   routing: ['proposed_queue', 'queue', 'escalated', 'escalation_reasons'],
 };
+// Words that end in a full stop without ending a sentence. A Summary should not use them, but if it does, they
+// must not fail the sentence count. Declared before the run below, which calls countSentences.
+const ABBREVIATIONS = new Set(['approx', 'dr', 'inc', 'jr', 'ltd', 'mr', 'mrs', 'ms', 'no', 'sr', 'st', 'vs']);
 
 // The spec's test set. `category: null` means the Category is not asserted, and the Disputed Amount
 // is asserted only where `disputed_amount` is given.
@@ -292,10 +295,6 @@ async function checkTestRequest({ request_id, channel, message, expected }) {
   ];
   return { failures, notes, summary };
 }
-
-// Words that end in a full stop without ending a sentence. A Summary should not use them, but if it does, they
-// must not fail the sentence count.
-const ABBREVIATIONS = new Set(['approx', 'dr', 'inc', 'jr', 'ltd', 'mr', 'mrs', 'ms', 'no', 'sr', 'st', 'vs']);
 
 // Counts sentences: a word that ends in ".", "!" or "?" (and any closing quote or bracket) ends one, unless it
 // is an initial ("J."), an initialism ("p.m.", "e.g.") or a listed abbreviation ("vs."). Text after the last

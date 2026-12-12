@@ -24,10 +24,11 @@ function loadRegion(nodeName, regionName, bindings) {
 }
 
 const { CONFIG } = loadRegion('Config', 'Config', ['CONFIG']);
-const { tallyVotes, decideRouting, buildEnrichment } = loadRegion('Decide Route', 'Decision rules', [
+const { tallyVotes, decideRouting, buildEnrichment, decideRecord } = loadRegion('Decide Route', 'Decision rules', [
   'tallyVotes',
   'decideRouting',
   'buildEnrichment',
+  'decideRecord',
 ]);
 const { finishRecord } = loadRegion('Finish Triage Record', 'Summary rules', ['finishRecord']);
 
@@ -433,6 +434,151 @@ describe('Several Escalation Reasons', () => {
   });
 });
 
+// A model call's response as the HTTP Request node passes it on: the answer as a chat completion.
+function answered(answer) {
+  return { choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify(answer) } }] };
+}
+
+// A model call that still failed after its retries, shaped as n8n passes it on when the node continues on
+// error: Groq's error body quoted inside the message, the status beside it, and a stack.
+function failedCall(status, groqMessage) {
+  const body = JSON.stringify({ error: { message: groqMessage, type: 'invalid_request_error' } });
+  return {
+    error: {
+      message: `${status} - ${JSON.stringify(body)}`,
+      name: 'AxiosError',
+      stack: `AxiosError: Request failed with status code ${status}\n    at settle (axios.cjs:2530:12)`,
+      code: 'ERR_BAD_REQUEST',
+      status,
+    },
+  };
+}
+
+const REQUEST = {
+  request_id: 'req-1',
+  channel: 'Email',
+  received_at: '2026-12-12T09:59:00.000Z',
+  message: PLAIN_MESSAGE,
+};
+
+// Five answered Votes for `category`, then each failure given.
+function voteResponses(category, ...failures) {
+  const answers = votes(...Array.from({ length: 5 - failures.length }, () => [category, 'Medium'])).map(answered);
+  return [...answers, ...failures];
+}
+
+describe('processing_failure', () => {
+  test('a failed Vote is a processing failure, never an Unclear Vote', () => {
+    const record = decideRecord(
+      REQUEST,
+      { votes: voteResponses('Bug Report', failedCall(500, 'Internal Server Error')), enrich: answered(extraction()) },
+      CONFIG,
+    );
+    assert.deepEqual(record.classification, {
+      category: null,
+      priority: null,
+      confidence: null,
+      votes: {
+        'Incident/Outage': 0,
+        'Bug Report': 4,
+        'Billing Issue': 0,
+        'Technical Question': 0,
+        'Feature Request': 0,
+        Unclear: 0,
+      },
+      rationale: null,
+    });
+    assert.deepEqual(record.routing, {
+      proposed_queue: null,
+      queue: 'Escalation',
+      escalated: true,
+      escalation_reasons: [
+        { code: 'processing_failure', detail: '1 of 5 Votes failed: HTTP 500 Internal Server Error.' },
+      ],
+    });
+  });
+
+  test('a failed Enrich call leaves the enrichment null, keeps the classification, and joins the other reasons', () => {
+    const record = decideRecord(
+      { ...REQUEST, message: 'The service is down for our whole team.' },
+      {
+        votes: voteResponses('Incident/Outage'),
+        enrich: failedCall(404, 'The model `gpt-x` does not exist or you do not have access to it.'),
+      },
+      CONFIG,
+    );
+    assert.equal(record.classification.category, 'Incident/Outage');
+    assert.equal(record.classification.confidence, 1);
+    assert.deepEqual(record.enrichment, {
+      core_issue: null,
+      affected_area: null,
+      identifiers: null,
+      urgency: null,
+      billing: null,
+      security_concern: null,
+      secondary_intents: null,
+    });
+    assert.equal(record.routing.proposed_queue, 'Engineering');
+    assert.equal(record.routing.queue, 'Escalation');
+    assert.deepEqual(reasonCodes(record.routing), ['incident_category', 'outage_phrase', 'processing_failure']);
+    assert.equal(
+      record.routing.escalation_reasons[2].detail,
+      'Enrich failed: HTTP 404 The model `gpt-x` does not exist or you do not have access to it.',
+    );
+  });
+
+  test('when every call fails, one reason names each failing step and each distinct error once', () => {
+    const rejected = () => failedCall(404, 'The model `gpt-x` does not exist or you do not have access to it.');
+    const record = decideRecord(
+      REQUEST,
+      { votes: Array.from({ length: 5 }, rejected), enrich: rejected() },
+      CONFIG,
+    );
+    assert.equal(record.classification.category, null);
+    assert.equal(Object.values(record.classification.votes).reduce((sum, count) => sum + count, 0), 0);
+    assert.equal(record.routing.queue, 'Escalation');
+    assert.deepEqual(record.routing.escalation_reasons, [
+      {
+        code: 'processing_failure',
+        detail:
+          '5 of 5 Votes failed: HTTP 404 The model `gpt-x` does not exist or you do not have access to it. ' +
+          'Enrich failed: HTTP 404 The model `gpt-x` does not exist or you do not have access to it.',
+      },
+    ]);
+  });
+
+  test('a call that timed out, or whose answer is not JSON, is a failure too', () => {
+    const timedOut = { error: { message: 'timeout of 60000ms exceeded', name: 'AxiosError', code: 'ECONNABORTED' } };
+    const unreadable = { choices: [{ index: 0, finish_reason: 'length', message: { role: 'assistant', content: '{"rat' } }] };
+    const record = decideRecord(
+      REQUEST,
+      { votes: voteResponses('Bug Report', timedOut, unreadable), enrich: answered(extraction()) },
+      CONFIG,
+    );
+    assert.deepEqual(record.routing.escalation_reasons, [
+      {
+        code: 'processing_failure',
+        detail: '2 of 5 Votes failed: timeout of 60000ms exceeded; the answer is not valid JSON.',
+      },
+    ]);
+  });
+
+  test('an answer that is JSON but not an object, and an error without a message, are failures, not crashes', () => {
+    const noContent = { choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: null } }] };
+    const record = decideRecord(
+      REQUEST,
+      { votes: voteResponses('Bug Report', noContent), enrich: { error: { name: 'Error', status: 502 } } },
+      CONFIG,
+    );
+    assert.deepEqual(record.routing.escalation_reasons, [
+      {
+        code: 'processing_failure',
+        detail: '1 of 5 Votes failed: the answer is not a JSON object. Enrich failed: HTTP 502 with no error message.',
+      },
+    ]);
+  });
+});
+
 // A Summarize answer; each test overrides only the sentences it is about.
 function summaryAnswer(overrides = {}) {
   return {
@@ -448,7 +594,7 @@ function finishUnanimous(category, answer, facts) {
   const voteList = votes(...Array.from({ length: 5 }, () => [category, 'Medium']));
   const { classification, routing } = classifyAndRoute(voteList, facts);
   const decided = { request_id: 'req-1', classification, routing };
-  return finishRecord(decided, answer, CONFIG, '2026-12-12T10:00:00.000Z');
+  return finishRecord(decided, answered(answer), CONFIG, '2026-12-12T10:00:00.000Z');
 }
 
 describe('Summary', () => {
@@ -494,6 +640,44 @@ describe('Summary', () => {
   });
 });
 
+const MANUAL_TRIAGE_SUMMARY =
+  'Automatic Triage could not finish, so this Request needs manual triage. ' +
+  'Read the message and the Escalation Reasons, then classify the Request and forward it to the right Queue.';
+
+describe('Summary after a processing failure', () => {
+  test('is the fixed manual-triage template when an earlier call failed and Summarize did not run', () => {
+    const decided = decideRecord(
+      REQUEST,
+      { votes: voteResponses('Bug Report', failedCall(500, 'Internal Server Error')), enrich: answered(extraction()) },
+      CONFIG,
+    );
+    const record = finishRecord(decided, null, CONFIG, '2026-12-12T10:00:00.000Z');
+    assert.equal(record.summary, MANUAL_TRIAGE_SUMMARY);
+    assert.deepEqual(record.routing, decided.routing);
+  });
+
+  test('is the template when Summarize failed, and the record is escalated, keeping its Proposed Queue', () => {
+    const decided = decideRecord(REQUEST, { votes: voteResponses('Billing Issue'), enrich: answered(extraction()) }, CONFIG);
+    const record = finishRecord(decided, failedCall(500, 'Internal Server Error'), CONFIG, '2026-12-12T10:00:00.000Z');
+    assert.equal(record.summary, MANUAL_TRIAGE_SUMMARY);
+    assert.deepEqual(record.routing, {
+      proposed_queue: 'Billing',
+      queue: 'Escalation',
+      escalated: true,
+      escalation_reasons: [{ code: 'processing_failure', detail: 'Summarize failed: HTTP 500 Internal Server Error.' }],
+    });
+  });
+
+  test('is the template when the Summarize answer is JSON but not an object', () => {
+    const decided = decideRecord(REQUEST, { votes: voteResponses('Billing Issue'), enrich: answered(extraction()) }, CONFIG);
+    const record = finishRecord(decided, answered(null), CONFIG, '2026-12-12T10:00:00.000Z');
+    assert.equal(record.summary, MANUAL_TRIAGE_SUMMARY);
+    assert.deepEqual(record.routing.escalation_reasons, [
+      { code: 'processing_failure', detail: 'Summarize failed: the answer is not a JSON object.' },
+    ]);
+  });
+});
+
 describe('Triage Record', () => {
   test('carries every field the spec lists, in its order, with when and with what it was processed', () => {
     const voteList = votes(...Array.from({ length: 5 }, () => ['Billing Issue', 'Medium']));
@@ -508,7 +692,7 @@ describe('Triage Record', () => {
     const routing = decideRouting({ classification, enrichment, message: request.message }, CONFIG);
     const record = finishRecord(
       { ...request, classification, enrichment, routing },
-      summaryAnswer(),
+      answered(summaryAnswer()),
       CONFIG,
       '2026-12-12T10:00:00.000Z',
     );
