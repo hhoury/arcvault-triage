@@ -6,7 +6,7 @@ ArcVault Request Triage turns each customer Request into one Triage Record: clas
 
 One n8n workflow runs Triage while the webhook call waits ([canvas](screenshots/canvas.png)):
 
-1. **Receive Request** takes the POST. **Config** holds every policy setting; each model-call node sets its own timeout and retries. **Validate Request** answers **400** with every invalid field, before any model call.
+1. **Receive Request** takes the POST. **Config** holds every policy setting, the retry policy included. Each model call has a 60-second timeout, and the **Check … Response** node after it decides whether to retry, waiting as long as Groq's `retry-after` asks, up to 60 seconds. **Validate Request** answers **400** with every invalid field, before any model call.
 2. **Prompts** holds the three prompts and their strict JSON schemas in one place (`docs/prompts.md` quotes them).
 3. **Classify (Vote)** runs five times, one Vote after another. **Enrich** extracts the facts in one call.
 4. **Decide Route**, plain JavaScript, tallies the Votes, computes the Disputed Amount, checks every Escalation Reason and picks the Queue. The model makes judgments; code makes decisions.
@@ -35,7 +35,7 @@ Every Escalation Reason is checked independently, and each one that applies is l
 | `outage_phrase` | the message contains an outage phrase, so a classifier miss cannot bury an Incident/Outage |
 | `disputed_amount_over_limit` | the Disputed Amount, computed by code from the extracted figures, is over 500 |
 | `security_concern` | Enrich marks a suspected security concern; the detail quotes the Customer's evidence |
-| `processing_failure` | a model call still failed after 3 attempts |
+| `processing_failure` | a model call failed for good: after 3 attempts, or at once when a retry cannot help (a 4xx other than 429, or a `retry-after` over 60 seconds) |
 
 Any reason sends the record to the Escalation Queue. It keeps its Proposed Queue, so the reviewer can forward it in one step, and its Summary opens with why a human is needed. A failed call never stops Triage: the record keeps what was computed, with `null` for the rest, and is escalated ([execution](screenshots/execution-processing-failure.png), [record](screenshots/node-decide-route-processing-failure.png)).
 
@@ -44,9 +44,9 @@ Request text reaches the model inside `<request>` tags, as evidence and never as
 ## 4. Production scale
 
 **Reliability:**
-- Acknowledge each Request at once and run Triage from a durable queue. Today the webhook waits for the whole Triage: up to about 19 minutes if every call times out.
+- Acknowledge each Request at once and run Triage from a durable queue. Today the webhook waits for the whole Triage: up to about 30 minutes in the worst case.
 - Signed webhooks and per-Channel rate limits, replacing today's localhost-only binding.
-- Retries that honor Groq's `retry-after`, with a dead-letter path.
+- A dead-letter path for Requests whose model calls keep failing.
 - A database upsert by Request ID instead of files, and the Request ID as the correlation ID in every log line and model call.
 
 **Cost:** by our estimate, not yet measured, one Request uses about 6K tokens over 7 calls: under half a cent even at the developer plan's output price. The Votes use about 70% of them, so:

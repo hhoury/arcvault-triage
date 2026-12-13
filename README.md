@@ -46,7 +46,7 @@ node scripts/replay.mjs sample-03 edge-07     # only the Requests named
 The replay tool:
 1. clears the Queue folders
 2. posts invalid payloads: each must get a 400 that names exactly its invalid fields, and must leave no file
-3. posts the chosen test Requests about 60 seconds apart, to stay inside Groq's free-plan token budget. It asserts the Category (where the test set does), the final Queue and the folder holding the saved file, that every expected Escalation Reason is present, and the Disputed Amount where the test set gives one, that the record has every field listed below, and that its Summary has 2–3 sentences. Priority and Confidence are printed next to their expected values, never asserted. The Identifiers and the Summary are printed too. A Request with no answer within 20 minutes, longer than Triage's worst case, fails its checks, and the run goes on.
+3. posts the chosen test Requests about 60 seconds apart, to stay inside Groq's free-plan token budget. It asserts the Category (where the test set does), the final Queue and the folder holding the saved file, that every expected Escalation Reason is present, and the Disputed Amount where the test set gives one, that the record has every field listed below, and that its Summary has 2–3 sentences. Priority and Confidence are printed next to their expected values, never asserted. The Identifiers and the Summary are printed too. A Request with no answer within 31 minutes, longer than Triage's worst case, fails its checks, and the run goes on.
 4. prints a results table in Markdown, for the [Results](#results) section
 5. writes the run's Triage Records to `records/triage-records.json`
 
@@ -141,7 +141,12 @@ The `summary` is written after routing by one call that is given only the Triage
 
 ### When a model call fails
 
-Every model call (each Vote, Enrich and Summarize) has a 60-second timeout and 3 attempts, 5 seconds apart. The Votes run one after another, so each Vote is retried on its own: n8n retries a node only when its first item fails, and then re-sends every item. An answer that is not JSON, such as one cut short, or that breaks its schema, such as one missing a field, also counts as a failure, but it is not retried.
+Every model call (each Vote, Enrich and Summarize) has a 60-second timeout and up to 3 attempts. The **Check … Response** node after each call applies the retry policy set in the Config node:
+- a 429 or a 5xx waits as long as Groq's `retry-after` header asks, rounded up to whole seconds. A wait longer than 60 seconds, such as for a daily limit, would hold the webhook open, so the call fails at once instead.
+- a 429 or a 5xx without `retry-after`, a timeout, or a dropped connection waits 5 seconds.
+- any other error, such as 400 or 401, is not retried: the same request would fail the same way.
+
+n8n's own Retry On Fail cannot do this: it ignores `retry-after` and waits at most 5 seconds. The Votes run one after another, so each Vote is retried on its own. An answer that is not JSON, such as one cut short, or that breaks its schema, such as one missing a field, also counts as a failure, but it is not retried.
 
 A call that still fails does not stop Triage. The webhook answers 200 with a Triage Record that:
 - keeps everything computed so far. A failed Vote leaves `category`, `priority`, `confidence` and `rationale` `null`, and `votes` counts only the Votes that came back. A failed Vote never counts as Unclear. A failed Enrich call leaves every `enrichment` field `null`, so the Disputed Amount and security checks are skipped.
@@ -149,7 +154,7 @@ A call that still fails does not stop Triage. The webhook answers 200 with a Tri
 - has a fixed Summary asking for manual triage. Summarize is not called after an earlier failure.
 - lands in `Escalation`, keeping its `proposed_queue` when there is one.
 
-In the worst case, every call times out on all 3 attempts. Each call then takes about 3 minutes (3 attempts of 60 seconds and two 5-second waits). The calls run one after another, and Summarize is skipped after a failure, so the six other calls keep the webhook open for about 19 minutes, longer than any caller waits. Production would acknowledge the Request first and run Triage from a durable job queue; that is out of scope for this version.
+In the worst case, every call runs out all 3 attempts, each taking its full 60 seconds, with two 60-second waits between them: about 5 minutes a call. The calls run one after another, and Summarize is skipped after a failure, so the six other calls keep the webhook open for about 30 minutes, longer than any caller waits. When every call simply times out, the waits are 5 seconds and the total is about 19 minutes. Production would acknowledge the Request first and run Triage from a durable job queue; that is out of scope for this version.
 
 **400** lists every invalid field:
 

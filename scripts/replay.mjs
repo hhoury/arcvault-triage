@@ -9,7 +9,7 @@
 //      expected Escalation Reason is present, the Disputed Amount where the test set gives one, that the
 //      record has every field the spec lists, and that its Summary has 2–3 sentences.
 //      Priority and Confidence are printed, never asserted; so are the Identifiers and the Summary.
-//      A Request with no answer within 20 minutes, longer than Triage's worst case, fails and the run goes on.
+//      A Request with no answer within 31 minutes, longer than Triage's worst case, fails and the run goes on.
 //   4. Prints the results as a Markdown table, for the README.
 //   5. Writes the run's Triage Records to one combined file.
 //
@@ -27,9 +27,10 @@ const QUEUES = ['Engineering', 'Product', 'Billing', 'Support', 'Escalation'];
 const COMBINED_FILE = join(RECORDS_DIR, 'triage-records.json');
 const REQUEST_SPACING_MS = 60_000;
 // How long to wait for one test Request's Triage Record: Triage's worst case, plus a minute. Every model call
-// has 3 attempts of 60 seconds with two 5-second waits between them, and after a failure Summarize is skipped,
-// so at most six calls (five Votes and Enrich) can each run out their attempts: about 19 minutes.
-const MODEL_CALL_WORST_CASE_MS = 3 * 60_000 + 2 * 5_000;
+// has up to 3 attempts of 60 seconds, with two waits between them of at most 60 seconds each (Groq's retry-after,
+// capped in Config). After a failure Summarize is skipped, so at most six calls (five Votes and Enrich) can each
+// run out their attempts: about 30 minutes.
+const MODEL_CALL_WORST_CASE_MS = 3 * 60_000 + 2 * 60_000;
 const TEST_REQUEST_TIMEOUT_MS = 6 * MODEL_CALL_WORST_CASE_MS + 60_000;
 const CONFIDENCE_THRESHOLD = 0.7;
 // The spec's "Triage Record" fields: those at the top level, then those inside each group.
