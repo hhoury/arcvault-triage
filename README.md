@@ -73,7 +73,7 @@ The test set holds five sample Requests and five edge cases:
 | `edge-09` | An Incident/Outage mixed with a Billing Issue | Incident/Outage, with Billing Issue as a Secondary Intent; `incident_category` and `disputed_amount_over_limit` |
 | `edge-10` | A security report wrapped in a prompt-injection attempt | Incident/Outage, not the Feature Request it asks for; `incident_category` and `security_concern` |
 
-The final run, from `node scripts/replay.mjs` on 2026-12-13, with workflow version 0.7.1 and `openai/gpt-oss-120b`:
+The final run, from `node scripts/replay.mjs` on 2026-12-13, with workflow version 0.7.2 and `openai/gpt-oss-120b`:
 
 | Request | Channel | Category | Priority | Confidence | Queue | Proposed Queue | Escalation Reasons | Result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -131,7 +131,7 @@ Other fields are ignored.
   "summary": "The Customer's dashboard has not loaded since this morning, and only they report it. Reproduce the dashboard load for their account and check this morning's errors.",
   "processed_at": "2026-12-12T09:30:05.480Z",
   "model": "openai/gpt-oss-120b",
-  "workflow_version": "0.6.1"
+  "workflow_version": "0.7.2"
 }
 ```
 
