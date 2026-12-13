@@ -19,6 +19,41 @@ Read more:
 - [`docs/screenshots/`](docs/screenshots/): the canvas, executions and key node outputs
 - [`records/triage-records.json`](records/triage-records.json): every Triage Record from the final replay run, written by the replay tool below
 
+## Try it
+
+**Just reading?** Nothing to install. See the [final run's results](#results), every Triage Record in [`records/triage-records.json`](records/triage-records.json) (also saved one file per Queue under `records/<Queue>/`), and the [screenshots](docs/screenshots/).
+
+**To run it** you need Docker running, Node.js 20 or later, and a free Groq API key from <https://console.groq.com/keys>.
+
+1. **Set up.** Run `node scripts/setup.mjs`. The first run creates `.env` and stops: put your key in `GROQ_API_KEY` there and run setup again. The first start downloads n8n, which takes a few minutes. [Run it](#run-it) lists everything setup does.
+2. **Send your own Request.** From bash:
+
+   ```sh
+   curl -X POST http://localhost:5678/webhook/arcvault/requests \
+     -H 'content-type: application/json' \
+     -d '{"request_id": "try-001", "channel": "Email", "message": "Since yesterday our nightly CSV export fails with error E-4012. Only our workspace seems affected."}'
+   ```
+
+   Or from PowerShell:
+
+   ```powershell
+   $body = @{ request_id = 'try-002'; channel = 'Web Form'; message = 'We were charged $2,400 this month but our plan is $1,200. Please fix before our finance close.' } | ConvertTo-Json
+   Invoke-RestMethod -Method Post -Uri http://localhost:5678/webhook/arcvault/requests -ContentType 'application/json' -Body $body
+   ```
+
+   About 5 seconds later the answer is the Triage Record, also saved as `records/<Queue>/<request_id>.json`. The first goes to Engineering. The second goes to Escalation, because the $1,200 in dispute is over the 500 limit. Use a new `request_id` each time: sending one again replaces its record. [The webhook](#the-webhook) describes every field.
+3. **Watch it run.** Open <http://localhost:5678> and log in with `N8N_OWNER_EMAIL` and `N8N_OWNER_PASSWORD` from `.env`. Open **ArcVault Request Triage**, then its **Executions** tab: each run shows every node's input and output.
+4. **Replay the test set.** `node scripts/replay.mjs` takes about 10 minutes. It waits about 60 seconds between Requests to stay inside Groq's free plan, and should end with "16 of 16 checks passed". It first clears the Queue folders, your own Requests' files included, and it rewrites the committed records with your run's. Model answers vary slightly between runs; `git checkout records` restores the committed ones.
+
+**If something goes wrong:**
+- **"could not run docker … Is Docker installed and running?"** Start Docker, then run setup again.
+- **Docker says port 5678 "is already allocated".** Another program, often another n8n, is using that port. Stop it and run setup again.
+- **Every record is escalated with `processing_failure` and "HTTP 401".** The Groq key is wrong or revoked. Fix `GROQ_API_KEY` in `.env` and run setup again.
+- **`processing_failure` with "HTTP 429".** You hit Groq's free-plan limit for longer than the workflow waits. Wait a while and send the Request again.
+- **"the login in .env … does not match".** The `.n8n` folder was made with a different `.env`. Delete `.n8n` and run setup again.
+
+To stop n8n, run `docker compose stop`. To start over, delete `.n8n` and run setup again.
+
 ## Run it
 
 You need Docker (Docker Desktop on Windows or macOS) running, Node.js 20 or later, and your own Groq API key. A free account works: create a key at <https://console.groq.com/keys>.
