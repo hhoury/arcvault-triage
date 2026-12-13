@@ -1,7 +1,7 @@
 {
   "request_id": "sample-03",
   "channel": "Support Portal",
-  "received_at": "2026-12-13T15:27:57.269Z",
+  "received_at": "2026-12-13T16:28:38.744Z",
   "message": "Invoice #8821 shows a charge of $1,240 but our contract rate is $980/month. Can someone look into this?",
   "classification": {
     "category": "Billing Issue",
@@ -15,7 +15,7 @@
       "Feature Request": 0,
       "Unclear": 0
     },
-    "rationale": "The request questions an invoice charge that differs from the contract rate, indicating a billing dispute."
+    "rationale": "The request questions an overcharge on an invoice, indicating a billing dispute."
   },
   "enrichment": {
     "core_issue": "Dispute over invoice charge being higher than contract rate.",
@@ -48,8 +48,8 @@
     "escalated": false,
     "escalation_reasons": []
   },
-  "summary": "The customer disputes Invoice #8821 showing a charge of $1,240 which exceeds the contract rate of $980 per month. The Billing team should review the invoice and correct the charge if necessary.",
-  "processed_at": "2026-12-13T15:28:01.784Z",
+  "summary": "The customer disputes Invoice #8821 showing a charge of $1,240 when their contract rate is $980 per month. The Billing team should review the invoice discrepancy and correct the charge.",
+  "processed_at": "2026-12-13T16:28:43.788Z",
   "model": "openai/gpt-oss-120b",
-  "workflow_version": "0.7.1"
+  "workflow_version": "0.7.2"
 }

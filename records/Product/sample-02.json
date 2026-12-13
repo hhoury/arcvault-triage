@@ -1,7 +1,7 @@
 {
   "request_id": "sample-02",
   "channel": "Web Form",
-  "received_at": "2026-12-13T15:26:57.265Z",
+  "received_at": "2026-12-13T16:27:38.725Z",
   "message": "We'd love to see a bulk export feature for our audit logs. We're a compliance-heavy org and this would save us hours every month.",
   "classification": {
     "category": "Feature Request",
@@ -19,7 +19,7 @@
   },
   "enrichment": {
     "core_issue": "Request to add a bulk export feature for audit logs.",
-    "affected_area": "audit logs",
+    "affected_area": "audit logs export",
     "identifiers": [],
     "urgency": {
       "level": "none",
@@ -43,8 +43,8 @@
     "escalated": false,
     "escalation_reasons": []
   },
-  "summary": "The customer is requesting a bulk export feature for audit logs. Assign this feature request to the Product team for review.",
-  "processed_at": "2026-12-13T15:27:01.385Z",
+  "summary": "The customer is requesting a bulk export feature for audit logs. Assign the request to the Product queue for consideration.",
+  "processed_at": "2026-12-13T16:27:42.965Z",
   "model": "openai/gpt-oss-120b",
-  "workflow_version": "0.7.1"
+  "workflow_version": "0.7.2"
 }

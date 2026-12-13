@@ -72,6 +72,7 @@ Request text reaches the model inside `<request>` tags, as evidence and never as
 - Request IDs that differ only by case share one file on Windows and macOS.
 - Disputed Amounts are compared at face value, whatever the currency.
 - Enrich is not deterministic, even at temperature 0, and the replay does not assert Identifiers. In five calls with each prompt version, `sample-01`'s "403 error" became an `error_code` Identifier in two with the 0.7.0 prompt and one with 0.7.1, so the committed record lists only the account. The same variance decides whether `edge-09` records its currency. Extracting codes with a pattern before the call would make them reliable.
+- Priority is the Votes' judgment, not a rule, so the replay reports it without asserting it. In the final run, the Votes' majority gave `sample-01` (a user locked out by a 403) Medium, although the prompt's rubric says High when "someone can't use ArcVault right now". The Votes appear to read one locked-out user as "work continues". Few-shot examples, or a code rule that raises Priority for a login failure, would close this gap.
 - Outage phrases match whole words only: "the website is down" does not match "site is down".
 - A failed Vote voids the classification, so the reviewer picks the team.
 - The Votes run one after another, so each can be retried on its own. That adds about four Vote latencies to every Request, a few seconds on Groq.
