@@ -1,0 +1,55 @@
+{
+  "request_id": "sample-03",
+  "channel": "Support Portal",
+  "received_at": "2026-12-13T15:02:04.591Z",
+  "message": "Invoice #8821 shows a charge of $1,240 but our contract rate is $980/month. Can someone look into this?",
+  "classification": {
+    "category": "Billing Issue",
+    "priority": "Medium",
+    "confidence": 1,
+    "votes": {
+      "Incident/Outage": 0,
+      "Bug Report": 0,
+      "Billing Issue": 5,
+      "Technical Question": 0,
+      "Feature Request": 0,
+      "Unclear": 0
+    },
+    "rationale": "The request disputes a charge on an invoice, indicating a billing concern."
+  },
+  "enrichment": {
+    "core_issue": "The customer disputes an invoice charge that does not match their contract rate.",
+    "affected_area": "billing",
+    "identifiers": [
+      {
+        "type": "invoice",
+        "value": "Invoice #8821"
+      }
+    ],
+    "urgency": {
+      "level": "none",
+      "evidence": []
+    },
+    "billing": {
+      "charged": 1240,
+      "agreed": 980,
+      "currency": "$",
+      "disputed_amount": 260
+    },
+    "security_concern": {
+      "suspected": false,
+      "evidence": []
+    },
+    "secondary_intents": []
+  },
+  "routing": {
+    "proposed_queue": "Billing",
+    "queue": "Billing",
+    "escalated": false,
+    "escalation_reasons": []
+  },
+  "summary": "The customer disputes Invoice #8821 showing a charge of $1,240 which differs from their contract rate of $980 per month, a discrepancy of $260. Forward the request to the Billing team for investigation.",
+  "processed_at": "2026-12-13T15:02:10.404Z",
+  "model": "openai/gpt-oss-120b",
+  "workflow_version": "0.7.0"
+}

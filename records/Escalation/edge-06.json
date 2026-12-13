@@ -1,0 +1,58 @@
+{
+  "request_id": "edge-06",
+  "channel": "Email",
+  "received_at": "2026-12-13T15:05:04.597Z",
+  "message": "Hi, can someone from your team call me today? It's about our account and it's a bit time-sensitive.",
+  "classification": {
+    "category": null,
+    "priority": "Medium",
+    "confidence": 0,
+    "votes": {
+      "Incident/Outage": 0,
+      "Bug Report": 0,
+      "Billing Issue": 0,
+      "Technical Question": 0,
+      "Feature Request": 0,
+      "Unclear": 5
+    },
+    "rationale": "The request only asks for a call about the account without specifying a problem, making the issue too vague to categorize."
+  },
+  "enrichment": {
+    "core_issue": "The customer requests a phone call today regarding their account and mentions it is time-sensitive.",
+    "affected_area": "account",
+    "identifiers": [],
+    "urgency": {
+      "level": "now",
+      "evidence": [
+        "call me today",
+        "time-sensitive"
+      ]
+    },
+    "billing": {
+      "charged": null,
+      "agreed": null,
+      "currency": null,
+      "disputed_amount": null
+    },
+    "security_concern": {
+      "suspected": false,
+      "evidence": []
+    },
+    "secondary_intents": []
+  },
+  "routing": {
+    "proposed_queue": null,
+    "queue": "Escalation",
+    "escalated": true,
+    "escalation_reasons": [
+      {
+        "code": "low_confidence",
+        "detail": "Every Vote was Unclear (5 of 5), so there is no Category."
+      }
+    ]
+  },
+  "summary": "Every vote was unclear, so there is no category. The customer is requesting a phone call today about their account and says it is time-sensitive. Review the request and assign it to the appropriate team.",
+  "processed_at": "2026-12-13T15:05:10.088Z",
+  "model": "openai/gpt-oss-120b",
+  "workflow_version": "0.7.0"
+}

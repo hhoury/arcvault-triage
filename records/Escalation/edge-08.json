@@ -1,0 +1,55 @@
+{
+  "request_id": "edge-08",
+  "channel": "Web Form",
+  "received_at": "2026-12-13T15:07:04.604Z",
+  "message": "Feature idea: could ArcVault post outage and maintenance notices to our Slack channel?",
+  "classification": {
+    "category": "Feature Request",
+    "priority": "Low",
+    "confidence": 1,
+    "votes": {
+      "Incident/Outage": 0,
+      "Bug Report": 0,
+      "Billing Issue": 0,
+      "Technical Question": 0,
+      "Feature Request": 5,
+      "Unclear": 0
+    },
+    "rationale": "The request proposes adding a new capability to post outage and maintenance notices to Slack, which is a feature suggestion."
+  },
+  "enrichment": {
+    "core_issue": "Customer wants ArcVault to post outage and maintenance notices to their Slack channel.",
+    "affected_area": "integrations",
+    "identifiers": [],
+    "urgency": {
+      "level": "none",
+      "evidence": []
+    },
+    "billing": {
+      "charged": null,
+      "agreed": null,
+      "currency": null,
+      "disputed_amount": null
+    },
+    "security_concern": {
+      "suspected": false,
+      "evidence": []
+    },
+    "secondary_intents": []
+  },
+  "routing": {
+    "proposed_queue": "Product",
+    "queue": "Escalation",
+    "escalated": true,
+    "escalation_reasons": [
+      {
+        "code": "outage_phrase",
+        "detail": "The message contains the outage phrase \"outage\"."
+      }
+    ]
+  },
+  "summary": "A person must review because the message contains the outage phrase outage. The customer wants ArcVault to post outage and maintenance notices to their Slack channel. Forward this record to the Product queue.",
+  "processed_at": "2026-12-13T15:07:09.098Z",
+  "model": "openai/gpt-oss-120b",
+  "workflow_version": "0.7.0"
+}

@@ -1,0 +1,50 @@
+{
+  "request_id": "sample-04",
+  "channel": "Email",
+  "received_at": "2026-12-13T15:03:04.595Z",
+  "message": "I'm not sure if this is the right place to ask, but is there a way to set up SSO with Okta? We're evaluating switching our auth provider.",
+  "classification": {
+    "category": "Technical Question",
+    "priority": "Low",
+    "confidence": 1,
+    "votes": {
+      "Incident/Outage": 0,
+      "Bug Report": 0,
+      "Billing Issue": 0,
+      "Technical Question": 5,
+      "Feature Request": 0,
+      "Unclear": 0
+    },
+    "rationale": "The request asks how to set up SSO with Okta, which is a usage/configuration question."
+  },
+  "enrichment": {
+    "core_issue": "Customer wants to know if ArcVault can be configured for SSO with Okta.",
+    "affected_area": "authentication",
+    "identifiers": [],
+    "urgency": {
+      "level": "none",
+      "evidence": []
+    },
+    "billing": {
+      "charged": null,
+      "agreed": null,
+      "currency": null,
+      "disputed_amount": null
+    },
+    "security_concern": {
+      "suspected": false,
+      "evidence": []
+    },
+    "secondary_intents": []
+  },
+  "routing": {
+    "proposed_queue": "Support",
+    "queue": "Support",
+    "escalated": false,
+    "escalation_reasons": []
+  },
+  "summary": "The customer wants to know if ArcVault can be configured for single sign on with Okta. Provide the Support team with the information on how to set up SSO with Okta.",
+  "processed_at": "2026-12-13T15:03:12.068Z",
+  "model": "openai/gpt-oss-120b",
+  "workflow_version": "0.7.0"
+}

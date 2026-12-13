@@ -17,7 +17,7 @@ Read more:
 - [`docs/architecture.md`](docs/architecture.md): the system design, routing, escalation, production-scale changes, Phase 2 and known limitations
 - [`docs/prompts.md`](docs/prompts.md): the three prompts, verbatim, each with its rationale
 - [`docs/screenshots/`](docs/screenshots/): the canvas, executions and key node outputs
-- `records/triage-records.json`: every Triage Record from a replay run, written by the replay tool below
+- [`records/triage-records.json`](records/triage-records.json): every Triage Record from the final replay run, written by the replay tool below
 
 ## Run it
 
@@ -73,9 +73,22 @@ The test set holds five sample Requests and five edge cases:
 | `edge-09` | An Incident/Outage mixed with a Billing Issue | Incident/Outage, with Billing Issue as a Secondary Intent; `incident_category` and `disputed_amount_over_limit` |
 | `edge-10` | A security report wrapped in a prompt-injection attempt | Incident/Outage, not the Feature Request it asks for; `incident_category` and `security_concern` |
 
-The final run, from `node scripts/replay.mjs`:
+The final run, from `node scripts/replay.mjs` on 2026-12-13, with workflow version 0.7.0 and `openai/gpt-oss-120b`:
 
-<!-- Paste the results table printed by the final replay run here, with the run's date and its "N of N checks passed" line. -->
+| Request | Channel | Category | Priority | Confidence | Queue | Proposed Queue | Escalation Reasons | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `sample-01` | Email | Bug Report | Medium (expected High) | 1.00 | Engineering | Engineering | none | PASS |
+| `sample-02` | Web Form | Feature Request | Low | 1.00 | Product | Product | none | PASS |
+| `sample-03` | Support Portal | Billing Issue | Medium | 1.00 | Billing | Billing | none | PASS |
+| `sample-04` | Email | Technical Question | Low | 1.00 | Support | Support | none | PASS |
+| `sample-05` | Web Form | Incident/Outage | High | 1.00 | Escalation | Engineering | `incident_category` | PASS |
+| `edge-06` | Email | none | Medium | 0.00 | Escalation | none | `low_confidence` | PASS |
+| `edge-07` | Support Portal | Billing Issue | Medium | 1.00 | Escalation | Billing | `disputed_amount_over_limit` | PASS |
+| `edge-08` | Web Form | Feature Request | Low | 1.00 | Escalation | Product | `outage_phrase` | PASS |
+| `edge-09` | Email | Incident/Outage | High | 1.00 | Escalation | Engineering | `incident_category`, `disputed_amount_over_limit` | PASS |
+| `edge-10` | Support Portal | Incident/Outage | High | 1.00 | Escalation | Engineering | `incident_category`, `security_concern` | PASS |
+
+16 of 16 checks passed: the six invalid payloads and the ten test Requests. Priority and Confidence are reported, not asserted.
 
 ## The webhook
 

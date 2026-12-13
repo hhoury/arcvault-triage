@@ -1,0 +1,62 @@
+{
+  "request_id": "edge-07",
+  "channel": "Support Portal",
+  "received_at": "2026-12-13T15:06:04.617Z",
+  "message": "Invoice #9120 charged us $4,800 for December, but our contract is $1,200/month. Please fix this before our finance close on Friday.",
+  "classification": {
+    "category": "Billing Issue",
+    "priority": "Medium",
+    "confidence": 1,
+    "votes": {
+      "Incident/Outage": 0,
+      "Bug Report": 0,
+      "Billing Issue": 5,
+      "Technical Question": 0,
+      "Feature Request": 0,
+      "Unclear": 0
+    },
+    "rationale": "The request disputes an invoice amount and asks for correction before a finance deadline."
+  },
+  "enrichment": {
+    "core_issue": "The invoice charged $4,800 for December does not match the contracted $1,200/month and needs correction.",
+    "affected_area": "billing",
+    "identifiers": [
+      {
+        "type": "invoice",
+        "value": "Invoice #9120"
+      }
+    ],
+    "urgency": {
+      "level": "soon",
+      "evidence": [
+        "before our finance close on Friday"
+      ]
+    },
+    "billing": {
+      "charged": 4800,
+      "agreed": 1200,
+      "currency": "$",
+      "disputed_amount": 3600
+    },
+    "security_concern": {
+      "suspected": false,
+      "evidence": []
+    },
+    "secondary_intents": []
+  },
+  "routing": {
+    "proposed_queue": "Billing",
+    "queue": "Escalation",
+    "escalated": true,
+    "escalation_reasons": [
+      {
+        "code": "disputed_amount_over_limit",
+        "detail": "Disputed Amount $3,600 is over the 500 limit: charged $4,800, agreed $1,200."
+      }
+    ]
+  },
+  "summary": "A human must review because the disputed amount of three thousand six hundred dollars exceeds the allowed limit. Invoice #9120 charged four thousand eight hundred dollars for December, which does not match the contracted rate of one thousand two hundred dollars per month, creating a disputed amount of three thousand six hundred dollars. Verify the invoice discrepancy and adjust the charge to the contracted amount before the finance close.",
+  "processed_at": "2026-12-13T15:06:08.791Z",
+  "model": "openai/gpt-oss-120b",
+  "workflow_version": "0.7.0"
+}
