@@ -15,7 +15,7 @@ One inbound communication from a **Customer**: its raw, unstructured text plus t
 _Avoid_: ticket, case, inquiry
 
 **Request ID**:
-The identifier a **Channel** gives a **Request**. A **Request** re-sent with the same **Request ID** is the same **Request**, so it never yields a second **Triage Record**.
+The identifier a **Channel** gives a **Request**. A **Request** re-sent with the same **Request ID** is the same **Request**, so its new **Triage Record** replaces the earlier one.
 
 **Channel**:
 How a **Request** reached ArcVault: Email, Web Form, or Support Portal.
@@ -101,7 +101,7 @@ The single **Queue** where humans review **Triage Records** that are uncertain o
 _Avoid_: review queue, manual triage queue
 
 **Escalation Reason**:
-One condition that triggers **Escalation**: low **Confidence**, the **Incident/Outage** **Category**, an outage phrase in the text, a large **Disputed Amount**, a suspected security incident, or a processing failure.
+One condition that triggers **Escalation**: low **Confidence**, the **Incident/Outage** **Category**, an outage phrase in the text, a large **Disputed Amount**, a suspected security concern, or a processing failure.
 
 **Disputed Amount**:
 The money a **Customer** says they were wrongly charged: the charged amount minus the agreed amount, or the charged amount itself when it is the only figure given. A charge at or below the agreed amount disputes nothing. Amounts are compared at face value, whatever the currency.

@@ -1,7 +1,7 @@
 {
   "request_id": "edge-08",
   "channel": "Web Form",
-  "received_at": "2026-12-13T15:32:57.287Z",
+  "received_at": "2026-12-13T16:33:38.762Z",
   "message": "Feature idea: could ArcVault post outage and maintenance notices to our Slack channel?",
   "classification": {
     "category": "Feature Request",
@@ -15,7 +15,7 @@
       "Feature Request": 5,
       "Unclear": 0
     },
-    "rationale": "The request asks for a new capability to post outage and maintenance notices to Slack, which is a feature suggestion."
+    "rationale": "The request suggests adding a new capability to post outage and maintenance notices to Slack, which is a feature suggestion."
   },
   "enrichment": {
     "core_issue": "Customer wants ArcVault to post outage and maintenance notices to their Slack channel.",
@@ -48,8 +48,8 @@
       }
     ]
   },
-  "summary": "A person must review because the message contains the outage phrase outage. The customer wants ArcVault to post outage and maintenance notices to their Slack channel. Forward this record to the Product queue.",
-  "processed_at": "2026-12-13T15:33:01.300Z",
+  "summary": "A person must review because the message contains the outage phrase \"outage\". The customer wants ArcVault to post outage and maintenance notices to their Slack channel. Forward the record to the Product queue.",
+  "processed_at": "2026-12-13T16:33:42.316Z",
   "model": "openai/gpt-oss-120b",
-  "workflow_version": "0.7.1"
+  "workflow_version": "0.7.2"
 }

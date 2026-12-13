@@ -1,7 +1,7 @@
 {
   "request_id": "sample-04",
   "channel": "Email",
-  "received_at": "2026-12-13T15:28:57.269Z",
+  "received_at": "2026-12-13T16:29:38.745Z",
   "message": "I'm not sure if this is the right place to ask, but is there a way to set up SSO with Okta? We're evaluating switching our auth provider.",
   "classification": {
     "category": "Technical Question",
@@ -43,8 +43,8 @@
     "escalated": false,
     "escalation_reasons": []
   },
-  "summary": "The customer asks whether ArcVault can be set up with single sign on using Okta. Provide the Support team with the information on configuring SSO with Okta.",
-  "processed_at": "2026-12-13T15:29:02.400Z",
+  "summary": "The customer asks whether ArcVault can be set up with single sign‑on using Okta. Forward the request to the Support queue to provide guidance on configuring SSO with Okta.",
+  "processed_at": "2026-12-13T16:29:43.195Z",
   "model": "openai/gpt-oss-120b",
-  "workflow_version": "0.7.1"
+  "workflow_version": "0.7.2"
 }
