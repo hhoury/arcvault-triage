@@ -9,6 +9,7 @@
 //      expected Escalation Reason is present, the Disputed Amount where the test set gives one, that the
 //      record has every field the spec lists, and that its Summary has 2–3 sentences.
 //      Priority and Confidence are printed, never asserted; so are the Identifiers and the Summary.
+//      A Request with no answer within 20 minutes, longer than Triage's worst case, fails and the run goes on.
 //   4. Prints the results as a Markdown table, for the README.
 //   5. Writes the run's Triage Records to one combined file.
 //
@@ -16,6 +17,7 @@
 //   e.g. node scripts/replay.mjs sample-01 sample-02 edge-06
 
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,6 +26,11 @@ const RECORDS_DIR = fileURLToPath(new URL('../records/', import.meta.url));
 const QUEUES = ['Engineering', 'Product', 'Billing', 'Support', 'Escalation'];
 const COMBINED_FILE = join(RECORDS_DIR, 'triage-records.json');
 const REQUEST_SPACING_MS = 60_000;
+// How long to wait for one test Request's Triage Record: Triage's worst case, plus a minute. Every model call
+// has 3 attempts of 60 seconds with two 5-second waits between them, and after a failure Summarize is skipped,
+// so at most six calls (five Votes and Enrich) can each run out their attempts: about 19 minutes.
+const MODEL_CALL_WORST_CASE_MS = 3 * 60_000 + 2 * 5_000;
+const TEST_REQUEST_TIMEOUT_MS = 6 * MODEL_CALL_WORST_CASE_MS + 60_000;
 const CONFIDENCE_THRESHOLD = 0.7;
 // The spec's "Triage Record" fields: those at the top level, then those inside each group.
 const RECORD_FIELDS = [
@@ -288,7 +295,10 @@ function resultsTable(results) {
 }
 
 async function checkTestRequest({ request_id, channel, message, expected }) {
-  const { status, json: record } = await post({ request_id, channel, message }, 180_000);
+  const { status, json: record, timedOut } = await post({ request_id, channel, message }, TEST_REQUEST_TIMEOUT_MS);
+  if (timedOut) {
+    return { failures: [`no answer within ${TEST_REQUEST_TIMEOUT_MS / 60_000} minutes`], notes: [] };
+  }
   if (status !== 200) return { failures: [`expected HTTP 200, got ${status}: ${JSON.stringify(record)}`], notes: [] };
 
   const failures = [];
@@ -384,11 +394,12 @@ function sleep(ms) {
 
 async function checkInvalidPayload({ body, invalidFields }) {
   const before = await snapshotRecords();
-  const { status, json } = await post(body);
+  const { status, json, timedOut } = await post(body);
   const filesLeft = changedPaths(before, await snapshotRecords());
 
   const failures = [];
-  if (status !== 400) failures.push(`expected HTTP 400, got ${status}`);
+  if (timedOut) failures.push('no answer within 30 seconds');
+  else if (status !== 400) failures.push(`expected HTTP 400, got ${status}`);
   const problems = Array.isArray(json?.problems) ? json.problems : [];
   const named = new Set(problems.map((problem) => problem.field));
   const unnamed = invalidFields.filter((field) => !named.has(field));
@@ -402,29 +413,42 @@ async function checkInvalidPayload({ body, invalidFields }) {
   return failures;
 }
 
-async function post(body, timeoutMs = 30_000) {
-  let response;
-  try {
-    response = await fetch(WEBHOOK_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
+// Posts a JSON body to the webhook and resolves with the status and the parsed JSON answer, if any. No answer
+// within `timeoutMs` resolves as `timedOut`, so that Request fails its own check and the run goes on. A webhook
+// that cannot be reached stops the run. It uses node:http rather than fetch: fetch gives up on any answer whose
+// headers take more than 300 seconds (undici's default headersTimeout), well short of Triage's worst case.
+function post(body, timeoutMs = 30_000) {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(WEBHOOK_URL, { method: 'POST', headers: { 'content-type': 'application/json' } });
+    const timer = setTimeout(() => {
+      resolve({ timedOut: true });
+      request.destroy();
+    }, timeoutMs);
+    request.on('response', (response) => {
+      const chunks = [];
+      response.on('data', (chunk) => chunks.push(chunk));
+      response.on('end', () => {
+        clearTimeout(timer);
+        let json;
+        try {
+          json = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        } catch {
+          json = undefined;
+        }
+        resolve({ status: response.statusCode, json });
+      });
     });
-  } catch (error) {
-    throw new Error(
-      `could not reach ${WEBHOOK_URL} (${error.cause?.code ?? error.message}). ` +
-        'Is n8n running? Run: node scripts/setup.mjs',
-    );
-  }
-  const text = await response.text();
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    json = undefined;
-  }
-  return { status: response.status, json };
+    request.on('error', (error) => {
+      clearTimeout(timer);
+      reject(
+        new Error(
+          `could not reach ${WEBHOOK_URL} (${error.code ?? error.message}). ` +
+            'Is n8n running? Run: node scripts/setup.mjs',
+        ),
+      );
+    });
+    request.end(JSON.stringify(body));
+  });
 }
 
 // Maps each file under records/ to its size and modification time.

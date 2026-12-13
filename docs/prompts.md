@@ -2,7 +2,9 @@
 
 The workflow makes three kinds of model call: Classify (five Votes per Request), Enrich and Summarize. Each prompt and its JSON schema below is quoted verbatim from the Prompts node in `workflows/arcvault-triage.json`. All three are zero-shot: examples drawn from the test set would grade the prompts on their own examples, and the system has no other labeled Requests yet.
 
-Every call goes to `openai/gpt-oss-120b` on Groq with `reasoning_effort: low` and `response_format` set to the schema with `strict: true`. Strict mode means every property is required, `additionalProperties` is `false`, and an optional value is a `null` union. The temperatures, model and reasoning effort are set in the Config node.
+Every call goes to `openai/gpt-oss-120b` on Groq with `reasoning_effort: low` and `response_format` set to the schema with `strict: true`. Strict mode means every property is required, `additionalProperties` is `false`, and an optional value is a `null` union. Code still checks each answer against its schema, and an answer that breaks it is a processing failure. The temperatures, model and reasoning effort are set in the Config node.
+
+Every `<` in the Customer's text is sent as `&lt;`, so the text cannot close the tags that mark it as data and pose as instructions outside them. The cost: a quote taken from a message that contains `<` can come back with `&lt;` in it.
 
 ## Classify
 
@@ -10,7 +12,7 @@ Five calls per Request at temperature 0.7. The user message is the Request insid
 
 ```text
 <request>
-{message}
+{message, with every "<" as &lt;}
 </request>
 ```
 
@@ -258,7 +260,7 @@ One call per Request at temperature 0.2, after routing is decided. It is skipped
 
 ```text
 <triage_record>
-{the Triage Record, as indented JSON}
+{the Triage Record, as indented JSON, with every "<" as &lt;}
 </triage_record>
 ```
 
