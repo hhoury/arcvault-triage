@@ -1,7 +1,7 @@
 {
   "request_id": "edge-06",
   "channel": "Email",
-  "received_at": "2026-12-13T15:05:04.597Z",
+  "received_at": "2026-12-13T15:30:57.293Z",
   "message": "Hi, can someone from your team call me today? It's about our account and it's a bit time-sensitive.",
   "classification": {
     "category": null,
@@ -15,17 +15,16 @@
       "Feature Request": 0,
       "Unclear": 5
     },
-    "rationale": "The request only asks for a call about the account without specifying a problem, making the issue too vague to categorize."
+    "rationale": "The request only asks for a call about the account without specifying a problem, billing question, bug, outage, or feature request."
   },
   "enrichment": {
-    "core_issue": "The customer requests a phone call today regarding their account and mentions it is time-sensitive.",
+    "core_issue": "The customer requests a phone call today regarding their account, indicating it is time-sensitive.",
     "affected_area": "account",
     "identifiers": [],
     "urgency": {
-      "level": "now",
+      "level": "soon",
       "evidence": [
-        "call me today",
-        "time-sensitive"
+        "It's about our account and it's a bit time-sensitive."
       ]
     },
     "billing": {
@@ -51,8 +50,8 @@
       }
     ]
   },
-  "summary": "Every vote was unclear, so there is no category. The customer is requesting a phone call today about their account and says it is time-sensitive. Review the request and assign it to the appropriate team.",
-  "processed_at": "2026-12-13T15:05:10.088Z",
+  "summary": "A person must review because the request could not be classified into any known category. The customer is requesting a phone call today about their account and says it is time sensitive. Determine the appropriate team for this request and forward it accordingly.",
+  "processed_at": "2026-12-13T15:31:02.311Z",
   "model": "openai/gpt-oss-120b",
-  "workflow_version": "0.7.0"
+  "workflow_version": "0.7.1"
 }

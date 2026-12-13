@@ -1,7 +1,7 @@
 {
   "request_id": "edge-07",
   "channel": "Support Portal",
-  "received_at": "2026-12-13T15:06:04.617Z",
+  "received_at": "2026-12-13T15:31:57.294Z",
   "message": "Invoice #9120 charged us $4,800 for December, but our contract is $1,200/month. Please fix this before our finance close on Friday.",
   "classification": {
     "category": "Billing Issue",
@@ -15,10 +15,10 @@
       "Feature Request": 0,
       "Unclear": 0
     },
-    "rationale": "The request disputes an invoice amount and asks for correction before a finance deadline."
+    "rationale": "The request disputes an invoice amount and asks for correction before a financial deadline."
   },
   "enrichment": {
-    "core_issue": "The invoice charged $4,800 for December does not match the contracted $1,200/month and needs correction.",
+    "core_issue": "Customer was charged $4,800 instead of the contracted $1,200 per month.",
     "affected_area": "billing",
     "identifiers": [
       {
@@ -55,8 +55,8 @@
       }
     ]
   },
-  "summary": "A human must review because the disputed amount of three thousand six hundred dollars exceeds the allowed limit. Invoice #9120 charged four thousand eight hundred dollars for December, which does not match the contracted rate of one thousand two hundred dollars per month, creating a disputed amount of three thousand six hundred dollars. Verify the invoice discrepancy and adjust the charge to the contracted amount before the finance close.",
-  "processed_at": "2026-12-13T15:06:08.791Z",
+  "summary": "A human must review because the disputed amount of $3,600 exceeds the allowed limit. The customer reports that Invoice #9120 charged $4,800 for December instead of the contracted $1,200 per month. Forward this escalated record to the Billing queue.",
+  "processed_at": "2026-12-13T15:32:03.678Z",
   "model": "openai/gpt-oss-120b",
-  "workflow_version": "0.7.0"
+  "workflow_version": "0.7.1"
 }

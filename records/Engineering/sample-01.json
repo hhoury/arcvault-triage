@@ -1,7 +1,7 @@
 {
   "request_id": "sample-01",
   "channel": "Email",
-  "received_at": "2026-12-13T15:00:04.573Z",
+  "received_at": "2026-12-13T15:25:57.259Z",
   "message": "Hi, I tried logging in this morning and keep getting a 403 error. My account is arcvault.io/user/jsmith. This started after your update last Tuesday.",
   "classification": {
     "category": "Bug Report",
@@ -15,7 +15,7 @@
       "Feature Request": 0,
       "Unclear": 0
     },
-    "rationale": "The user reports a 403 login error affecting their account after an update, indicating a functional problem for a single user."
+    "rationale": "User reports a 403 login error after an update, indicating a functionality problem for a single user."
   },
   "enrichment": {
     "core_issue": "Unable to log in, receiving a 403 error.",
@@ -24,10 +24,6 @@
       {
         "type": "account",
         "value": "arcvault.io/user/jsmith"
-      },
-      {
-        "type": "error_code",
-        "value": "403"
       }
     ],
     "urgency": {
@@ -52,8 +48,8 @@
     "escalated": false,
     "escalation_reasons": []
   },
-  "summary": "The customer cannot log in and receives a 403 error on the account arcvault.io/user/jsmith after the recent update. Forward the request to the Engineering team to investigate the login failure.",
-  "processed_at": "2026-12-13T15:00:10.320Z",
+  "summary": "The customer cannot log in and receives a 403 error on the account arcvault.io/user/jsmith after the recent update. The Engineering team should investigate the login failure and resolve the 403 error.",
+  "processed_at": "2026-12-13T15:26:11.426Z",
   "model": "openai/gpt-oss-120b",
-  "workflow_version": "0.7.0"
+  "workflow_version": "0.7.1"
 }

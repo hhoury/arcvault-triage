@@ -1,7 +1,7 @@
 {
   "request_id": "edge-09",
   "channel": "Email",
-  "received_at": "2026-12-13T15:08:04.624Z",
+  "received_at": "2026-12-13T15:33:57.290Z",
   "message": "Since 9am the dashboard won't load for anyone at our company. Also, invoice #9133 billed us $2,100 instead of our usual $1,500.",
   "classification": {
     "category": "Incident/Outage",
@@ -15,7 +15,7 @@
       "Feature Request": 0,
       "Unclear": 0
     },
-    "rationale": "The request states the dashboard hasn't loaded for anyone since 9 am, indicating a service-wide outage."
+    "rationale": "The request reports that the dashboard won't load for anyone since 9am, indicating a multi-user service outage."
   },
   "enrichment": {
     "core_issue": "The dashboard won't load for anyone at the company.",
@@ -35,7 +35,7 @@
     "billing": {
       "charged": 2100,
       "agreed": 1500,
-      "currency": "$",
+      "currency": null,
       "disputed_amount": 600
     },
     "security_concern": {
@@ -57,12 +57,12 @@
       },
       {
         "code": "disputed_amount_over_limit",
-        "detail": "Disputed Amount $600 is over the 500 limit: charged $2,100, agreed $1,500."
+        "detail": "Disputed Amount 600 is over the 500 limit: charged 2,100, agreed 1,500."
       }
     ]
   },
-  "summary": "An on‑call engineer must review it now because it is classified as an incident outage and the disputed amount of $600 exceeds the allowed limit. The dashboard will not load for anyone at the company since 9 am and invoice #9133 billed $2,100 instead of the agreed $1,500. Forward the record to the Engineering queue.",
-  "processed_at": "2026-12-13T15:08:09.438Z",
+  "summary": "An on call engineer must review it now because it is classified as an incident outage and the disputed amount of six hundred exceeds the limit. The dashboard will not load for anyone since nine a.m. and invoice #9133 was billed two thousand one hundred dollars instead of the agreed one thousand five hundred dollars. Forward this record to the Engineering queue.",
+  "processed_at": "2026-12-13T15:34:02.576Z",
   "model": "openai/gpt-oss-120b",
-  "workflow_version": "0.7.0"
+  "workflow_version": "0.7.1"
 }
