@@ -1,0 +1,55 @@
+{
+  "request_id": "sample-05",
+  "channel": "Web Form",
+  "received_at": "2026-12-13T15:29:57.282Z",
+  "message": "Your dashboard stopped loading for us around 2pm EST. Checked our end — it's definitely on yours. Multiple users affected.",
+  "classification": {
+    "category": "Incident/Outage",
+    "priority": "High",
+    "confidence": 1,
+    "votes": {
+      "Incident/Outage": 5,
+      "Bug Report": 0,
+      "Billing Issue": 0,
+      "Technical Question": 0,
+      "Feature Request": 0,
+      "Unclear": 0
+    },
+    "rationale": "The request reports the dashboard not loading for multiple users since 2pm EST, indicating a service outage."
+  },
+  "enrichment": {
+    "core_issue": "The dashboard stopped loading for multiple users.",
+    "affected_area": "dashboard",
+    "identifiers": [],
+    "urgency": {
+      "level": "none",
+      "evidence": []
+    },
+    "billing": {
+      "charged": null,
+      "agreed": null,
+      "currency": null,
+      "disputed_amount": null
+    },
+    "security_concern": {
+      "suspected": false,
+      "evidence": []
+    },
+    "secondary_intents": []
+  },
+  "routing": {
+    "proposed_queue": "Engineering",
+    "queue": "Escalation",
+    "escalated": true,
+    "escalation_reasons": [
+      {
+        "code": "incident_category",
+        "detail": "Classified as Incident/Outage, so an on-call engineer should see it now."
+      }
+    ]
+  },
+  "summary": "A human is needed because it is classified as an incident outage and requires an on‑call engineer to see it immediately. The dashboard stopped loading for multiple users around 2pm EST. Forward the record to the Engineering queue.",
+  "processed_at": "2026-12-13T15:30:02.262Z",
+  "model": "openai/gpt-oss-120b",
+  "workflow_version": "0.7.1"
+}
