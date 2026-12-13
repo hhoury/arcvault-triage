@@ -46,7 +46,7 @@ node scripts/replay.mjs sample-03 edge-07     # only the Requests named
 The replay tool:
 1. clears the Queue folders
 2. posts invalid payloads: each must get a 400 that names exactly its invalid fields, and must leave no file
-3. posts the chosen test Requests about 60 seconds apart, to stay inside Groq's free-plan token budget. It asserts the Category (where the test set does), the final Queue and the folder holding the saved file, that every expected Escalation Reason is present, and the Disputed Amount where the test set gives one, that the record has every field listed below, and that its Summary has 2–3 sentences. Priority and Confidence are printed next to their expected values, never asserted. The Identifiers and the Summary are printed too. A Request with no answer within 31 minutes, longer than Triage's worst case, fails its checks, and the run goes on.
+3. posts the chosen test Requests about 60 seconds apart, to stay inside Groq's free-plan token budget. It asserts the Category (where the test set does), the final Queue and the folder holding the saved file, that every expected Escalation Reason is present, and the Disputed Amount and the Secondary Intents where the test set gives them, that the record has every field listed below, and that its Summary has 2–3 sentences. Priority and Confidence are printed next to their expected values, never asserted. The Identifiers and the Summary are printed too. A Request with no answer within 31 minutes, longer than Triage's worst case, fails its checks, and the run goes on.
 4. prints a results table in Markdown, for the [Results](#results) section
 5. writes the run's Triage Records to `records/triage-records.json`
 
