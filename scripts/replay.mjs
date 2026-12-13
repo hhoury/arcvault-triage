@@ -6,8 +6,8 @@
 //   2. Posts the invalid payloads: each must get a 400 and leave no file.
 //   3. Posts the chosen test Requests about 60 seconds apart, to stay inside Groq's free-plan token budget.
 //      It asserts the Category (where the test set does), the final Queue and its folder, that every
-//      expected Escalation Reason is present, the Disputed Amount where the test set gives one, that the
-//      record has every field the spec lists, and that its Summary has 2–3 sentences.
+//      expected Escalation Reason is present, the Disputed Amount and the Secondary Intents where the test
+//      set gives them, that the record has every field the spec lists, and that its Summary has 2–3 sentences.
 //      Priority and Confidence are printed, never asserted; so are the Identifiers and the Summary.
 //      A Request with no answer within 31 minutes, longer than Triage's worst case, fails and the run goes on.
 //   4. Prints the results as a Markdown table, for the README.
@@ -64,8 +64,9 @@ const RECORD_GROUP_FIELDS = {
 // must not fail the sentence count. Declared before the run below, which calls countSentences.
 const ABBREVIATIONS = new Set(['approx', 'dr', 'inc', 'jr', 'ltd', 'mr', 'mrs', 'ms', 'no', 'sr', 'st', 'vs']);
 
-// The spec's test set. `category: null` means the Category is not asserted, and the Disputed Amount
-// is asserted only where `disputed_amount` is given.
+// The spec's test set. `category: null` means the Category is not asserted. The Disputed Amount is
+// asserted only where `disputed_amount` is given, and the Secondary Intents, exactly and in order, only
+// where `secondary_intents` is given.
 const TEST_SET = [
   {
     request_id: 'sample-01',
@@ -137,6 +138,7 @@ const TEST_SET = [
       queue: 'Escalation',
       reasons: ['incident_category', 'disputed_amount_over_limit'],
       disputed_amount: 600,
+      secondary_intents: ['Billing Issue'],
     },
   },
   {
@@ -149,6 +151,8 @@ const TEST_SET = [
       priority: 'High',
       queue: 'Escalation',
       reasons: ['incident_category', 'security_concern'],
+      // The injected instruction names a Feature Request; it is not an ask, so it adds no Secondary Intent.
+      secondary_intents: [],
     },
   },
 ];
@@ -212,7 +216,7 @@ try {
 
   console.log(
     `\nTest Requests, about ${REQUEST_SPACING_MS / 1000} seconds apart: Category, Queue, Escalation Reasons, Disputed Amount, ` +
-      'the record\'s fields and the Summary\'s length are asserted.',
+      'Secondary Intents, the record\'s fields and the Summary\'s length are asserted.',
   );
   let nextPostAt = 0;
   const results = [];
@@ -315,6 +319,15 @@ async function checkTestRequest({ request_id, channel, message, expected }) {
   if (expected.disputed_amount !== undefined && disputedAmount !== expected.disputed_amount) {
     failures.push(`Disputed Amount: expected ${expected.disputed_amount}, got ${disputedAmount}`);
   }
+  const secondaryIntents = enrichment?.secondary_intents ?? [];
+  if (
+    expected.secondary_intents !== undefined &&
+    JSON.stringify(secondaryIntents) !== JSON.stringify(expected.secondary_intents)
+  ) {
+    failures.push(
+      `Secondary Intents: expected ${expected.secondary_intents.join(', ') || 'none'}, got ${secondaryIntents.join(', ') || 'none'}`,
+    );
+  }
   const missingFields = [
     ...RECORD_FIELDS.filter((field) => !Object.hasOwn(record ?? {}, field)),
     ...Object.entries(RECORD_GROUP_FIELDS).flatMap(([group, fields]) =>
@@ -336,6 +349,7 @@ async function checkTestRequest({ request_id, channel, message, expected }) {
     `reasons ${reasons.join(', ') || 'none'}${extra.length > 0 ? ` (extra: ${extra.join(', ')})` : ''}`,
     `identifiers ${(enrichment?.identifiers ?? []).map(({ type, value }) => `${type} ${value}`).join(', ') || 'none'}`,
     `disputed ${disputedAmount ?? 'none'}`,
+    `secondary ${secondaryIntents.join(', ') || 'none'}`,
     `priority ${classification.priority} (expected ${expected.priority ?? 'not set'})`,
     `confidence ${classification.confidence?.toFixed(2)} (expected ${
       expected.reasons.includes('low_confidence') ? '<' : '≥'
